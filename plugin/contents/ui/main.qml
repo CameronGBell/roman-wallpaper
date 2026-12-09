@@ -1,0 +1,394 @@
+/*
+    Roman first-images wallpaper.
+
+    One virtual view of the selected Deep Zoom image spans the bounding box of all screens.
+    Each screen's instance computes the same view from the same clock (the later of login
+    time and the moment the image was picked) and shows its own slice, so they stay in sync.
+
+    Timeline: zoom exponentially from the widest frame inside the image's border to the end
+    zoom over ZoomHours, ending centred on the image's focus point, then pan slowly on a
+    Lissajous path that tours the whole image.
+
+    Tiles come from TileRoot/<image id>/; missing ones stream from the server while
+    contents/code/get_image.py downloads the image in the background.
+*/
+import QtQuick
+import QtQuick.Window
+import QtQuick.Effects
+import org.kde.plasma.plasmoid
+import org.kde.plasma.plasma5support as P5Support
+import org.kde.taskmanager as TaskManager
+import "catalog.js" as Catalog
+
+WallpaperItem {
+    id: root
+
+    // ---- selected image ----------------------------------------------------------------
+    readonly property var image: {
+        const id = root.configuration.ImageId;
+        for (let i = 0; i < Catalog.images.length; i++)
+            if (Catalog.images[i].id === id) return Catalog.images[i];
+        return Catalog.images[0];
+    }
+    readonly property int rot: ((image.rotation || 0) % 360 + 360) % 360
+    readonly property real imgW: image.width
+    readonly property real imgH: image.height
+    readonly property real rotW: rot === 90 || rot === 270 ? imgH : imgW   // rotated size
+    readonly property real rotH: rot === 90 || rot === 270 ? imgW : imgH
+    readonly property int baseLevel: Math.max(0, image.topLevel - Math.ceil(Math.log2(Math.max(imgW, imgH) / 1600)))
+    readonly property int maxLevel: image.topLevel - 1   // half resolution is the finest we zoom to
+
+    readonly property string tileRootPath: root.configuration.TileRoot
+    readonly property string tileRoot: "file://" + encodeURI(tileRootPath)
+    readonly property int blurRadius: root.configuration.BlurRadius
+    readonly property int margin: blurRadius + 8   // render past the edges so blur has no dark fringe
+
+    // rotated-space point -> original-space point, and back
+    function toOrig(x, y) {
+        if (rot === 90) return [y, imgH - x];
+        if (rot === 180) return [imgW - x, imgH - y];
+        if (rot === 270) return [imgW - y, x];
+        return [x, y];
+    }
+    function toRot(x, y) {
+        if (rot === 90) return [imgH - y, x];
+        if (rot === 180) return [imgW - x, imgH - y];
+        if (rot === 270) return [y, imgW - x];
+        return [x, y];
+    }
+
+    // ---- clock -----------------------------------------------------------------------------
+    property real loginMs: Date.now()
+    function elapsedSec() {
+        const start = Math.max(loginMs, root.configuration.StartedAt || 0);
+        return (Date.now() - start) / 1000 + root.configuration.TimeOffsetHours * 3600;
+    }
+
+    P5Support.DataSource {
+        id: shell
+        engine: "executable"
+        onNewData: (source, data) => {
+            if (source === root.loginCmd) {
+                const secs = parseInt(data["stdout"]);
+                if (secs > 0 && secs * 1000 <= Date.now())
+                    root.loginMs = secs * 1000;
+                root.tick();
+            }
+            disconnectSource(source);
+        }
+        function run(cmd) { connectSource(cmd); }
+    }
+    readonly property string loginCmd: 'date -d "$(loginctl show-session "$XDG_SESSION_ID" -p Timestamp --value)" +%s'
+
+    // ---- background download of the selected image --------------------------------------------
+    function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+    function startDownload() {
+        const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
+        const dir = tileRootPath + "/" + image.id;
+        shell.run("d=" + q(dir) + "; [ -e \"$d/.complete-" + maxLevel + "\" ] || { mkdir -p \"$d\" && "
+                  + "setsid -f flock -n \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
+                  + q(image.id) + " --max-level " + maxLevel + " >> \"$d/fetch.log\" 2>&1; }");
+    }
+
+    // A pick made in one screen's settings is copied to every desktop, so the span stays one image.
+    function propagateSelection() {
+        const id = root.configuration.ImageId, t = root.configuration.StartedAt || Date.now();
+        const js = "desktops().forEach(d => { if (d.wallpaperPlugin !== 'roman.galactic') return; "
+                 + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; "
+                 + "if (d.readConfig('ImageId') !== '" + id + "') { d.writeConfig('ImageId', '" + id + "'); "
+                 + "d.writeConfig('StartedAt', " + t + "); d.reloadConfig(); } });";
+        shell.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript " + q(js));
+    }
+
+    property string shownId: ""
+    onImageChanged: imageSwitched()
+    function imageSwitched() {
+        if (image.id === shownId)
+            return;
+        const first = shownId === "";
+        shownId = image.id;
+        layerA.clear(); layerB.clear(); base.clear();
+        layerA.level = -1; layerB.level = -1;
+        base.level = baseLevel;
+        base.sync(0, 9999, 0, 9999);
+        startReveal();
+        startDownload();
+        if (!first)
+            propagateSelection();
+        tick();
+    }
+
+    // ---- launch reveal: tiles fade in on a wave spreading out from the centre of the main screen ----
+    property real revealStartMs: 0
+    readonly property int waveMs: root.configuration.RevealSeconds * 1000
+    property bool revealing: false
+    function startReveal() {
+        revealStartMs = Date.now() + 300;
+        revealing = true;
+        baseShown = false;
+        revealDone.restart();
+    }
+    Timer {
+        id: revealDone
+        interval: root.waveMs + root.configuration.TileFadeMs + 900
+        onTriggered: { root.revealing = false; root.baseShown = true; }
+    }
+    property bool baseShown: false
+    function revealDelay(level, c, r) {
+        if (!revealing)
+            return 0;
+        const s = Math.pow(2, image.topLevel - level), ts = 256 * s;
+        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
+        const cx = (p[0] - viewOx) * k, cy = (p[1] - viewOy) * k;   // tile centre, canvas px
+        const frac = clamp(Math.hypot(cx - mainCx, cy - mainCy) / waveReach, 0, 1);
+        return revealStartMs + frac * waveMs + Math.random() * 250 - Date.now();
+    }
+
+    // ---- canvas = bounding box of all screens ----------------------------------------------------
+    property rect canvas: Qt.rect(0, 0, width, height)
+    property real maxDpr: 1
+    property real mainCx: width / 2
+    property real mainCy: height / 2
+    property real waveReach: 1
+    function updateCanvas() {
+        const ss = Qt.application.screens;
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, d = 1;
+        for (let i = 0; i < ss.length; i++) {
+            const s = ss[i];
+            x0 = Math.min(x0, s.virtualX); y0 = Math.min(y0, s.virtualY);
+            x1 = Math.max(x1, s.virtualX + s.width); y1 = Math.max(y1, s.virtualY + s.height);
+            d = Math.max(d, s.devicePixelRatio);
+        }
+        if (ss.length === 0) { x0 = 0; y0 = 0; x1 = width; y1 = height; }
+        canvas = Qt.rect(x0, y0, x1 - x0, y1 - y0);
+        maxDpr = d;
+        // main screen = the one with the most physical pixels; the reveal wave starts at its centre
+        let best = -1, reach = 1;
+        for (let i = 0; i < ss.length; i++) {
+            const s = ss[i], px = s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
+            if (px > best) { best = px; mainCx = s.virtualX - x0 + s.width / 2; mainCy = s.virtualY - y0 + s.height / 2; }
+        }
+        for (const [cx, cy] of [[0, 0], [canvas.width, 0], [0, canvas.height], [canvas.width, canvas.height]])
+            reach = Math.max(reach, Math.hypot(cx - mainCx, cy - mainCy));
+        waveReach = reach;
+    }
+    Connections {
+        target: Qt.application
+        function onScreensChanged() { root.updateCanvas(); root.tick(); }
+    }
+
+    // ---- the shared view at time t -------------------------------------------------------------------
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+
+    function viewAt(t) {
+        const cfg = root.configuration;
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const [fX, fY] = image.focus;
+        const T = Math.max(1, cfg.ZoomHours * 3600);
+        const cw = canvas.width, aspect = canvas.height / canvas.width;
+        const v0 = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        const v1 = Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr);
+        let cx, cy, vw;
+        if (t < T) {
+            const p = Math.max(0, t / T);
+            vw = v0 * Math.pow(v1 / v0, p);
+            const ox = clamp(fX, sX0 + v0 / 2, sX1 - v0 / 2);
+            const oy = clamp(fY, sY0 + v0 * aspect / 2, sY1 - v0 * aspect / 2);
+            // the focus point's position on screen moves linearly to the centre while the scale shrinks
+            cx = fX - (1 - p) * (fX - ox) / v0 * vw;
+            cy = fY - (1 - p) * (fY - oy) / v0 * vw;
+        } else {
+            const tau = t - T, tau0 = 600;            // ease into the pan over ~10 min
+            const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
+            vw = v1;
+            const vh = v1 * aspect;
+            const mx = (sX0 + sX1) / 2, my = (sY0 + sY1) / 2;
+            const ax = Math.max(1, (sX1 - sX0 - vw) / 2), ay = Math.max(1, (sY1 - sY0 - vh) / 2);
+            const speed = cfg.PanSpeed * vw / cw;   // image px per second
+            const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
+            const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
+            cx = mx + ax * Math.sin(wx * u + Math.asin(clamp((fX - mx) / ax, -1, 1)));
+            cy = my + ay * Math.sin(wy * u + Math.asin(clamp((fY - my) / ay, -1, 1)));
+        }
+        const vh = vw * aspect;
+        cx = clamp(cx, sX0 + vw / 2, sX1 - vw / 2);
+        cy = clamp(cy, sY0 + vh / 2, sY1 - vh / 2);
+        return { cx: cx, cy: cy, vw: vw, vh: vh, zooming: t < T };
+    }
+
+    // ---- per-screen placement ------------------------------------------------------------------------
+    property real k: 0.05        // logical px per full-res image px
+    property real worldX: 0
+    property real worldY: 0
+    property real viewOx: 0      // canvas origin in rotated image coords
+    property real viewOy: 0
+    property bool zooming: true
+
+    function tick() {
+        if (canvas.width <= 0 || width <= 0 || shownId === "")
+            return;
+        const v = viewAt(elapsedSec());
+        zooming = v.zooming;
+        k = canvas.width / v.vw;
+        const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
+        viewOx = v.cx - v.vw / 2;
+        viewOy = v.cy - v.vh / 2;
+        worldX = -viewOx * k - sx + margin;
+        worldY = -viewOy * k - sy + margin;
+
+        // visible rect (rotated coords) incl. blur margin -> original-coords bounding box
+        const rx0 = viewOx + (sx - margin) / k, rx1 = viewOx + (sx + width + margin) / k;
+        const ry0 = viewOy + (sy - margin) / k, ry1 = viewOy + (sy + height + margin) / k;
+        const a = toOrig(rx0, ry0), b = toOrig(rx1, ry1);
+        const oX0 = Math.min(a[0], b[0]), oX1 = Math.max(a[0], b[0]);
+        const oY0 = Math.min(a[1], b[1]), oY1 = Math.max(a[1], b[1]);
+
+        const imgPerPhys = 1 / (k * Screen.devicePixelRatio);
+        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
+        setLevel(level);
+        const L = layers[front], ts = 256 * Math.pow(2, image.topLevel - level);
+        L.sync(Math.floor(oX0 / ts), Math.floor(oX1 / ts), Math.floor(oY0 / ts), Math.floor(oY1 / ts));
+    }
+
+    // two detail layers: the new level fades in on top, the old one is dropped once it's loaded
+    property var layers: [layerA, layerB]
+    property int front: 0
+    function setLevel(level) {
+        if (layers[front].level === level)
+            return;
+        const next = layers[1 - front];
+        next.clear();
+        next.level = level;
+        next.z = 2;
+        layers[front].z = 1;
+        front = 1 - front;
+    }
+    Connections {
+        target: root.layers[root.front]
+        function onAllReadyChanged() {
+            if (root.layers[root.front].allReady)
+                root.layers[1 - root.front].clear();
+        }
+    }
+
+    Timer {
+        id: ticker
+        repeat: true
+        running: true
+        // keep each step under ~1/4 physical px: slow during the zoom, ~15 fps while panning
+        interval: root.blurAmount > 0.5 ? 2000
+                  : root.zooming ? 2000
+                  : root.clamp(250 / Math.max(0.01, root.configuration.PanSpeed * Screen.devicePixelRatio), 66, 2000)
+        onTriggered: root.tick()
+    }
+
+    // ---- focused-window blur ---------------------------------------------------------------------------
+    TaskManager.VirtualDesktopInfo { id: vdi }
+    TaskManager.ActivityInfo { id: ai }
+    TaskManager.TasksModel {
+        id: tasks
+        groupMode: TaskManager.TasksModel.GroupDisabled
+        screenGeometry: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
+        virtualDesktop: vdi.currentDesktop
+        activity: ai.currentActivity
+        filterByScreen: true
+        filterByVirtualDesktop: true
+        filterByActivity: true
+        filterMinimized: true
+    }
+    // Recount from scratch on every change (an incremental counter drifted and got stuck blurred).
+    property int activeHere: 0
+    function recountActive() {
+        let n = 0;
+        for (let i = 0; i < taskRepeater.count; i++) {
+            const it = taskRepeater.itemAt(i);
+            if (it && it.isActive) n++;
+        }
+        activeHere = n;
+    }
+    Repeater {
+        id: taskRepeater
+        model: tasks
+        onItemAdded: Qt.callLater(root.recountActive)
+        onItemRemoved: Qt.callLater(root.recountActive)
+        delegate: Item {
+            required property var model
+            readonly property bool isActive: model.IsActive === true
+            onIsActiveChanged: Qt.callLater(root.recountActive)
+        }
+    }
+    property real blurAmount: activeHere > 0 && blurRadius > 0 ? 1 : 0
+    Behavior on blurAmount { NumberAnimation { duration: root.configuration.BlurAnimationMs; easing.type: Easing.InOutQuad } }
+
+    // ---- scene -------------------------------------------------------------------------------------------
+    Rectangle { anchors.fill: parent; color: "black" }
+
+    Item {
+        id: scene
+        x: -root.margin; y: -root.margin
+        width: root.width + 2 * root.margin
+        height: root.height + 2 * root.margin
+        visible: !fx.visible
+        clip: true
+
+        Item {
+            id: world
+            x: root.worldX; y: root.worldY
+            scale: root.k
+            transformOrigin: Item.TopLeft
+
+            // original-orientation image, rotated clockwise into rotated space
+            Item {
+                transform: [
+                    Rotation { angle: root.rot },
+                    Translate {
+                        x: root.rot === 90 ? root.imgH : root.rot === 180 ? root.imgW : 0
+                        y: root.rot === 180 ? root.imgH : root.rot === 270 ? root.imgW : 0
+                    }
+                ]
+                TileLayer {
+                    id: base
+                    image: root.image
+                    tileRoot: root.tileRoot
+                    z: 0
+                    opacity: root.baseShown ? 1 : 0     // only a fallback; hidden during the launch wave
+                    Behavior on opacity { NumberAnimation { duration: 800 } }
+                    onAllReadyChanged: if (allReady) root.loading = false
+                }
+                TileLayer {
+                    id: layerA
+                    image: root.image; tileRoot: root.tileRoot; z: 1
+                    fadeMs: root.configuration.TileFadeMs
+                    revealDelay: root.revealDelay
+                }
+                TileLayer {
+                    id: layerB
+                    image: root.image; tileRoot: root.tileRoot; z: 1
+                    fadeMs: root.configuration.TileFadeMs
+                    revealDelay: root.revealDelay
+                }
+            }
+        }
+    }
+
+    MultiEffect {
+        id: fx
+        source: scene
+        x: scene.x; y: scene.y
+        width: scene.width; height: scene.height
+        blurEnabled: true
+        blurMax: Math.max(1, root.blurRadius)
+        blur: root.blurAmount
+        autoPaddingEnabled: false
+        visible: root.blurAmount > 0.001
+    }
+
+    onWidthChanged: tick()
+    onHeightChanged: tick()
+    Component.onCompleted: {
+        root.loading = true;
+        updateCanvas();
+        shell.run(loginCmd);
+        imageSwitched();
+    }
+}

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [{ "Name": "princeps" }],
+        "Category": "Plasma Wallpaper Plugins",
+        "Description": "NASA Roman galactic-centre mosaic: spans all screens, zooms in slowly over the session, then tours the mosaic. Blurs a screen while it holds the focused window.",
+        "Icon": "preferences-desktop-wallpaper",
+        "Id": "roman.galactic",
+        "License": "GPLv2+",
+        "Name": "Roman Galactic Centre",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

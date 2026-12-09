@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="ImageId" type="String">
+      <label>Selected image (catalog id, see contents/catalog.json)</label>
+      <default>STScI-01M8S7KHFSSGZG3Y26GBBRKDS8</default>
+    </entry>
+    <entry name="StartedAt" type="Double">
+      <label>When the current image was picked (ms since epoch); the zoom restarts from the later of this and login</label>
+      <default>0</default>
+    </entry>
+    <entry name="RevealSeconds" type="Double">
+      <label>Launch reveal: seconds for the tile wave to spread from the main screen's centre to the far corners</label>
+      <default>4.5</default>
+    </entry>
+    <entry name="TileFadeMs" type="Int">
+      <label>Launch reveal: how long each tile takes to fade in (ms)</label>
+      <default>1000</default>
+    </entry>
+    <entry name="TileRoot" type="String">
+      <label>Folder holding the Deep Zoom tiles (IMAGE_ID/LEVEL/COL_ROW.ext)</label>
+      <default>/home/princeps/Documents/Code stuff/PC-and-KDE/roman-wallpaper/tiles</default>
+    </entry>
+    <entry name="ZoomHours" type="Double">
+      <label>Hours from fully zoomed out to fully zoomed in</label>
+      <default>10</default>
+    </entry>
+    <entry name="EndImagePxPerPhysicalPx" type="Double">
+      <label>Zoom end point: full-resolution image pixels per physical screen pixel (on the densest screen)</label>
+      <default>2</default>
+    </entry>
+    <entry name="PanSpeed" type="Double">
+      <label>Pan speed after the zoom, in logical screen pixels per second</label>
+      <default>3</default>
+    </entry>
+    <entry name="BlurRadius" type="Int">
+      <label>Blur radius when a focused window is on the screen</label>
+      <default>40</default>
+    </entry>
+    <entry name="BlurAnimationMs" type="Int">
+      <label>Blur fade duration (ms)</label>
+      <default>400</default>
+    </entry>
+    <entry name="TimeOffsetHours" type="Double">
+      <label>Testing: pretend the session started this many hours earlier</label>
+      <default>0</default>
+    </entry>
+  </group>
+</kcfg>

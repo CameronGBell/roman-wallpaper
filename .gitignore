@@ -1,0 +1,10 @@
+# downloaded / generated data
+tiles/
+out/
+source/
+previews/
+*.log
+.venv/
+__pycache__/
+previous-wallpapers.json
+dist/
