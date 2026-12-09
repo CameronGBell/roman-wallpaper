@@ -369,11 +369,17 @@ WallpaperItem {
         const p = root.mapFromItem(item, x, y);
         return Qt.point(p.x + Screen.virtualX - canvas.x, p.y + Screen.virtualY - canvas.y);
     }
+    // view width limits: the whole safe frame .. 1 image px per physical px
+    function zoomLimits() {
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const aspect = canvas.height / canvas.width;
+        const vMax = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        return [Math.min(vMax, canvas.width * maxDpr), vMax];
+    }
     function setManual(cx, cy, vw) {
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const cw = canvas.width, aspect = canvas.height / canvas.width;
-        const vMax = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
-        const vMin = Math.min(vMax, cw * maxDpr);          // 1 image px per physical px
+        const aspect = canvas.height / canvas.width;
+        const [vMin, vMax] = zoomLimits();
         vw = clamp(vw, vMin, vMax);
         const vh = vw * aspect;
         const hold = root.configuration.ManualHoldSeconds;
@@ -388,8 +394,12 @@ WallpaperItem {
     }
     function zoomAt(px, py, factor) {
         const v = liveView(), cw = canvas.width, aspect = canvas.height / canvas.width;
+        const [vMin, vMax] = zoomLimits();
+        // clamp first, and do nothing at a limit: zooming further must not move the view
+        const vw = clamp(v.vw / factor, vMin, vMax);
+        if (Math.abs(vw - v.vw) <= v.vw * 1e-6)
+            return;
         const ix = v.cx - v.vw / 2 + px * v.vw / cw, iy = v.cy - v.vh / 2 + py * v.vw / cw;
-        const vw = v.vw / factor;
         setManual(ix - px * vw / cw + vw / 2, iy - py * vw / cw + vw * aspect / 2, vw);
     }
     function panBy(dx, dy) {
