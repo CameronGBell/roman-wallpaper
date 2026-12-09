@@ -1,7 +1,7 @@
 // Invisible layer the wallpaper inserts into the desktop containment, inside the folder view's
 // loader: above the folder view, below the widgets (so widgets keep all their input).
 //   mouse wheel            zoom around the pointer
-//   touchpad scroll        pan
+//   touchpad scroll        zoom (same as the wheel)
 //   touchpad pinch         zoom
 //   left drag on empty     pan (Shift/Ctrl drag still draws the folder view's selection rectangle)
 // Everything else (right/middle click, presses on icons, modified presses) passes through to the
@@ -77,14 +77,12 @@ MouseArea {
             wheel.accepted = false;
             return;
         }
-        if (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0) {
-            wallpaper.panBy(wheel.pixelDelta.x, wheel.pixelDelta.y);   // touchpad: content follows fingers
-        } else {
-            const notches = wheel.angleDelta.y / 120;
-            if (notches === 0) { wheel.accepted = false; return; }
-            const c = wallpaper.canvasPoint(ov, wheel.x, wheel.y);
-            wallpaper.zoomAt(c.x, c.y, Math.pow(1.2, notches));
-        }
+        // Scrolling always zooms. Mice on Wayland report pixelDelta too, so it can't tell a touchpad
+        // apart; angleDelta is in 1/8 degree, 120 per notch, fractional for hi-res wheels/touchpads.
+        const steps = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 60;
+        if (steps === 0) { wheel.accepted = false; return; }
+        const c = wallpaper.canvasPoint(ov, wheel.x, wheel.y);
+        wallpaper.zoomAt(c.x, c.y, Math.pow(1.2, steps));
         wheel.accepted = true;
     }
 

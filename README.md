@@ -46,8 +46,8 @@ screens and shows the same moment. It only reads tiles already on disk. Test wit
 launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
 screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
-**Mouse on the empty desktop:** the wheel zooms around the pointer, a touchpad two-finger scroll pans,
-a touchpad pinch zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
+**Mouse on the empty desktop:** scrolling (wheel or touchpad) zooms around the pointer, a touchpad pinch
+zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
 All screens move together, down to full resolution (tiles stream from NASA if not downloaded). After
 "return to the tour after" (60 s) without input the view glides back to the zoom/tour; 0 holds it until
 the next unlock. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
