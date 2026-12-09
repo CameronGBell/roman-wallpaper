@@ -147,8 +147,13 @@ WallpaperItem {
     }
     readonly property bool pauseSetting: root.configuration.PauseWhenFullscreen
     onPauseSettingChanged: votePause()
-    readonly property bool resetOnUnlock: root.configuration.ResetZoomOnUnlock
-    onResetOnUnlockChanged: if (ready) propagate(["ResetZoomOnUnlock"])
+    // Settings that must match on every screen (they drive the one shared picture): a change made in
+    // one screen's settings is copied to the others.
+    readonly property var sharedKeys: ["IdleMode", "SpinDegreesPerMinute", "IdleFps", "PauseWhenFullscreen",
+                                       "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
+                                       "EndImagePxPerPhysicalPx"]
+    readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
+    onSharedValuesChanged: if (ready) propagate(sharedKeys)
     onSpinModeChanged: {
         Shared.setManual(null);
         Shared.setResume(null);
@@ -159,7 +164,6 @@ WallpaperItem {
     onZoomHoursChanged: {
         if (!ready)
             return;
-        propagate(["ZoomHours"]);
         replanDownload.restart();
         lockSync.restart();
         tick();
