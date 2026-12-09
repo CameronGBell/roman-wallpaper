@@ -38,7 +38,7 @@
     </entry>
     <entry name="SpinDegreesPerMinute" type="Double">
       <label>Spin mode: turning speed in degrees per minute</label>
-      <default>2</default>
+      <default>3</default>
     </entry>
     <entry name="IdleFps" type="Int">
       <label>Frames per second while nobody is scrolling or dragging (15 or 30); interaction runs at the display rate</label>

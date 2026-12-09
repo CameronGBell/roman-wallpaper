@@ -54,7 +54,7 @@ at the centre of the main screen, then tours. Widgets keep their own clicks and 
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
 
 **When idle:** "Zoom in, then tour" (the default) or "Spin about the image centre": the picture turns
-slowly (`SpinDegreesPerMinute`, 2°/min) about the centre of the image, zoomed so no border ever shows.
+slowly (`SpinDegreesPerMinute`, 3°/min) about the centre of the image, zoomed so no border ever shows.
 Scrolling and dragging work in both; in spin mode the turn holds while you interact, then carries on
 about the image centre from your view.
 
