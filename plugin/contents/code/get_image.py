@@ -18,12 +18,14 @@ Standard library only, so it runs under plasmashell without the project venv.
 """
 import argparse
 import hashlib
+import itertools
 import json
 import math
 import os
 import sys
 import time
 import urllib.request
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -237,32 +239,45 @@ def main():
     tl = Timeline(e, screens, a.zoom_hours, a.end_px, a.pan_speed, a.margin)
     need = plan(tl, a.pan_hours)
     first = sorted(need, key=lambda k: (need[k], k))
-    rest = []
-    for L in range(0, tl.top + 1):
-        cols, rows = grid(e, L)
-        rest += sorted(((L, c, r) for r in range(rows) for c in range(cols) if (L, c, r) not in need),
-                       key=lambda k: (k[1] - cols / 2) ** 2 + (k[2] - rows / 2) ** 2)
-    jobs = first + rest
-    need.update({k: math.inf for k in rest})
-    print(f"{time.strftime('%F %T')} {e['id']} ({e['title']}) plan {key}: all {len(jobs)} tiles of levels "
+    total = sum(grid(e, L)[0] * grid(e, L)[1] for L in range(0, tl.top + 1))
+
+    def rest():   # everything else, a level at a time (so only one level's list is ever in memory)
+        for L in range(0, tl.top + 1):
+            cols, rows = grid(e, L)
+            yield from sorted(((L, c, r) for r in range(rows) for c in range(cols) if (L, c, r) not in need),
+                              key=lambda k: (k[1] - cols / 2) ** 2 + (k[2] - rows / 2) ** 2)
+
+    print(f"{time.strftime('%F %T')} {e['id']} ({e['title']}) plan {key}: all {total} tiles of levels "
           f"0-{tl.top}, the {len(first)} the timeline shows first; planned in {time.time() - t0:.1f} s", flush=True)
 
     if a.plan_only:
         return
 
     os.makedirs(img_dir, exist_ok=True)
-    total_new, failed, step = 0, 0, max(1, len(jobs) // 20)
-    with ThreadPoolExecutor(a.workers) as ex:  # runs jobs in submission order: earliest-needed first
-        futs = [ex.submit(fetch, e, a.root, *j) for j in jobs]
-        for i, f in enumerate(futs, 1):
-            try:
-                total_new += f.result()
-            except Exception as err:
-                failed += 1
-                print("FAIL", err, flush=True)
-            if i % step == 0 or i == len(jobs):
-                print(f"{i}/{len(jobs)} tiles (needed by {hours(need[jobs[i - 1]])}), "
-                      f"{total_new / 1e6:.0f} MB new, {(time.time() - t0) / 60:.1f} min", flush=True)
+    total_new, failed, step = 0, 0, max(1, total // 20)
+    # Only a small window of downloads is queued at once (queuing all ~200k futures took ~500 MB);
+    # they still run in order, earliest-needed first.
+    window, limit = deque(), a.workers * 4
+
+    def finish():
+        nonlocal total_new, failed
+        i, job, f = window.popleft()
+        try:
+            total_new += f.result()
+        except Exception as err:
+            failed += 1
+            print("FAIL", err, flush=True)
+        if i % step == 0 or i == total:
+            print(f"{i}/{total} tiles (needed by {hours(need.get(job, math.inf))}), "
+                  f"{total_new / 1e6:.0f} MB new, {(time.time() - t0) / 60:.1f} min", flush=True)
+
+    with ThreadPoolExecutor(a.workers) as ex:
+        for i, job in enumerate(itertools.chain(first, rest()), 1):
+            window.append((i, job, ex.submit(fetch, e, a.root, *job)))
+            if len(window) >= limit:
+                finish()
+        while window:
+            finish()
     if not failed:
         with open(done_marker, "w") as f:
             f.write(key + "\n")
