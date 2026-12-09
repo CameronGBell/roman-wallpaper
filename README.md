@@ -53,6 +53,19 @@ the end zoom it tours from there, otherwise it keeps zooming in at the normal ra
 at the centre of the main screen, then tours. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
 
+**When idle:** "Zoom in, then tour" (the default) or "Spin about the image centre": the picture turns
+slowly (`SpinDegreesPerMinute`, 2°/min) about the centre of the image, zoomed so no border ever shows.
+Scrolling and dragging work in both; in spin mode the turn holds while you interact, then carries on
+about the image centre from your view.
+
+**Smoothness and cost:** the view moves every frame, at `IdleFps` (15 or 30) on its own and at the
+display rate while you scroll or drag; once a second while a focused window blurs the screen. Measured on
+this machine (RTX 3090, three screens, idle GPU clock 210 MHz): 30 fps ≈ 10% of one CPU core, +6 W GPU;
+15 fps ≈ +2 W; paused ≈ 2% CPU, nothing on the GPU. VRAM ≈ 0.6 GB of tiles.
+
+**Games:** while any fullscreen window is open (games, fullscreen video) every screen freezes and the
+background download is suspended; both carry on where they stopped (`PauseWhenFullscreen`).
+
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
 serves the newest request first and otherwise fills the screen bottom-up.
@@ -88,4 +101,5 @@ serves the newest request first and otherwise fills the screen bottom-up.
 
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
-ImageId, ZoomHours, ResetZoomOnUnlock and ManualHoldSeconds (also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ImageId, IdleMode, SpinDegreesPerMinute, ZoomHours, IdleFps, PauseWhenFullscreen, ResetZoomOnUnlock and
+ManualHoldSeconds (all on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.

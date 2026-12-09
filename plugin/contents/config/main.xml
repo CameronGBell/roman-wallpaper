@@ -32,6 +32,22 @@
       <label>Start the zoom over from the whole image each time the screen is unlocked</label>
       <default>true</default>
     </entry>
+    <entry name="IdleMode" type="Int">
+      <label>What the picture does on its own: 0 = zoom in, then tour; 1 = spin about the image centre</label>
+      <default>0</default>
+    </entry>
+    <entry name="SpinDegreesPerMinute" type="Double">
+      <label>Spin mode: turning speed in degrees per minute</label>
+      <default>2</default>
+    </entry>
+    <entry name="IdleFps" type="Int">
+      <label>Frames per second while nobody is scrolling or dragging (15 or 30); interaction runs at the display rate</label>
+      <default>30</default>
+    </entry>
+    <entry name="PauseWhenFullscreen" type="Bool">
+      <label>Freeze the animation and pause downloads while a fullscreen window (a game, a video) is open</label>
+      <default>true</default>
+    </entry>
     <entry name="ManualHoldSeconds" type="Int">
       <label>After zooming or dragging on the desktop, seconds without input before the zoom / tour carries on from there (0 = until unlock)</label>
       <default>5</default>

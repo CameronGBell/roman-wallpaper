@@ -8,6 +8,7 @@ import org.kde.taskmanager as TaskManager
 Item {
     id: fb
     property int activeHere: 0
+    property int fullscreenHere: 0     // fullscreen windows (games, video) on this screen
 
     TaskManager.VirtualDesktopInfo { id: vdi }
     TaskManager.ActivityInfo { id: ai }
@@ -24,12 +25,14 @@ Item {
     }
     // Recount from scratch on every change (an incremental counter drifted and got stuck blurred).
     function recountActive() {
-        let n = 0;
+        let n = 0, f = 0;
         for (let i = 0; i < taskRepeater.count; i++) {
             const it = taskRepeater.itemAt(i);
             if (it && it.isActive) n++;
+            if (it && it.isFullScreen) f++;
         }
         activeHere = n;
+        fullscreenHere = f;
     }
     Repeater {
         id: taskRepeater
@@ -39,7 +42,9 @@ Item {
         delegate: Item {
             required property var model
             readonly property bool isActive: model.IsActive === true
+            readonly property bool isFullScreen: model.IsFullScreen === true
             onIsActiveChanged: Qt.callLater(fb.recountActive)
+            onIsFullScreenChanged: Qt.callLater(fb.recountActive)
         }
     }
 }

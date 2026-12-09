@@ -77,9 +77,9 @@ WallpaperItem {
                                                                              : Date.now()
     property real resetMs: 0      // last unlock, when ResetZoomOnUnlock is on
     readonly property real clockStartMs: Math.max(loginMs, resetMs)
-    function elapsedSec() {
+    function elapsedSec() {   // animation time: pauses (fullscreen windows) don't count
         const start = Math.max(clockStartMs, root.configuration.StartedAt || 0);
-        return (Date.now() - start) / 1000 + root.configuration.TimeOffsetHours * 3600;
+        return Shared.activeSec(start) + root.configuration.TimeOffsetHours * 3600;
     }
 
     P5Support.DataSource {
@@ -145,8 +145,16 @@ WallpaperItem {
         shell.run("$(command -v qdbus6 || command -v qdbus) org.kde.plasmashell /PlasmaShell "
                   + "org.kde.PlasmaShell.evaluateScript " + q(js));
     }
+    readonly property bool pauseSetting: root.configuration.PauseWhenFullscreen
+    onPauseSettingChanged: votePause()
     readonly property bool resetOnUnlock: root.configuration.ResetZoomOnUnlock
     onResetOnUnlockChanged: if (ready) propagate(["ResetZoomOnUnlock"])
+    onSpinModeChanged: {
+        Shared.setManual(null);
+        Shared.setResume(null);
+        Shared.setSpin(0, Date.now());
+        tick();
+    }
     readonly property real zoomHours: root.configuration.ZoomHours
     onZoomHoursChanged: {
         if (!ready)
@@ -168,7 +176,9 @@ WallpaperItem {
         const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", clockStartMs],
                    ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
                    ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
-                   ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs]];
+                   ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs],
+                   ["IdleMode", c.IdleMode], ["SpinDegreesPerMinute", c.SpinDegreesPerMinute],
+                   ["IdleFps", c.IdleFps]];
         const key = JSON.stringify(v);
         if (key === lastLockSync)
             return;
@@ -364,6 +374,10 @@ WallpaperItem {
     function makeResume(m) {
         const f = frame();
         const r = { imageId: m.imageId, startMs: Date.now(), cx: m.cx, cy: m.cy, vw: m.vw };
+        if (spinMode) {
+            r.mode = "spin";
+            return r;
+        }
         if (m.vw <= f.v1 * (1 + 1e-6) || f.v0 <= f.v1) {
             r.mode = "pan";
             return r;
@@ -382,8 +396,8 @@ WallpaperItem {
         return finish(f, r.px - (r.ccx - f.cw / 2) * vw / f.cw, r.py - (r.ccy - f.cw * f.aspect / 2) * vw / f.cw,
                       vw, true);
     }
-    function resumeView(r, now) {
-        const f = frame(), tau = Math.max(0, (now - r.startMs) / 1000);
+    function resumeView(r) {
+        const f = frame(), tau = Math.max(0, Shared.activeSec(r.startMs));
         if (r.mode === "pan")
             return panAt(f, tau, r.cx, r.cy, r.vw);
         if (tau < r.Tr)
@@ -393,6 +407,32 @@ WallpaperItem {
 
 
     // ---- manual zoom / pan (mouse on the empty desktop) ----------------------------------------------
+    // ---- spin mode: the view turns about the image centre instead of zooming and touring ---------
+    readonly property bool spinMode: root.configuration.IdleMode === 1
+    function spinGeom() {
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const aspect = canvas.height / canvas.width;
+        const rin = Math.min(sX1 - sX0, sY1 - sY0) / 2;      // circle inside the safe frame
+        const diag = Math.sqrt(1 + aspect * aspect) / 2;      // half-diagonal per unit of view width
+        return { Cx: (sX0 + sX1) / 2, Cy: (sY0 + sY1) / 2, rin: rin, diag: diag, aspect: aspect,
+                 vMax: 2 * rin / Math.sqrt(1 + aspect * aspect) };
+    }
+    // keep the view, at every angle, inside the circle inscribed in the safe frame (no black border)
+    function spinClamp(cx, cy, vw) {
+        const g = spinGeom();
+        vw = Math.min(vw, g.vMax);
+        const room = Math.max(0, g.rin - vw * g.diag);
+        const dx = cx - g.Cx, dy = cy - g.Cy, d = Math.hypot(dx, dy);
+        if (d > room && d > 0) { cx = g.Cx + dx * room / d; cy = g.Cy + dy * room / d; }
+        return { cx: cx, cy: cy, vw: vw, vh: vw * g.aspect, zooming: false };
+    }
+    function spinAngleNow() {
+        if (!spinMode) return 0;
+        const sp = Shared.getSpin();
+        return sp.since === null ? sp.a0
+             : sp.a0 + root.configuration.SpinDegreesPerMinute * Shared.activeSec(sp.since) / 60;
+    }
+
     function liveView() {
         const now = Date.now(), m = Shared.getManual();
         if (m && m.imageId === image.id) {
@@ -401,12 +441,18 @@ WallpaperItem {
                          zooming: false, manual: true };
             Shared.setResume(makeResume(m));     // first screen to notice hands over for all of them
             Shared.setManual(null);
+            if (spinMode) Shared.setSpin(Shared.getSpin().a0, Date.now());   // the spin carries on
         }
         const r = Shared.getResume();
         if (r && r.imageId === image.id)
-            return resumeView(r, now);
+            return r.mode === "spin" ? spinClamp(r.cx, r.cy, r.vw) : resumeView(r);
+        if (spinMode) {
+            const g = spinGeom();
+            return spinClamp(g.Cx, g.Cy, g.vMax);
+        }
         return viewAt(elapsedSec());
     }
+
     // canvas px of a point in some item on this screen
     function canvasPoint(item, x, y) {
         const p = root.mapFromItem(item, x, y);
@@ -416,7 +462,7 @@ WallpaperItem {
     function zoomLimits() {
         const [sX0, sY0, sX1, sY1] = image.safe;
         const aspect = canvas.height / canvas.width;
-        const vMax = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        const vMax = spinMode ? spinGeom().vMax : Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
         return [Math.min(vMax, canvas.width * maxDpr), vMax];
     }
     function setManual(cx, cy, vw) {
@@ -425,17 +471,25 @@ WallpaperItem {
         const [vMin, vMax] = zoomLimits();
         vw = clamp(vw, vMin, vMax);
         const vh = vw * aspect;
+        let c = { cx: clamp(cx, sX0 + vw / 2, sX1 - vw / 2), cy: clamp(cy, sY0 + vh / 2, sY1 - vh / 2), vw: vw };
+        if (spinMode) {
+            c = spinClamp(cx, cy, vw);
+            const sp = Shared.getSpin();
+            if (sp.since !== null) Shared.setSpin(spinAngleNow(), null);   // hold the angle while touched
+        }
         const hold = root.configuration.ManualHoldSeconds;
         Shared.setManual({
             imageId: image.id,
-            cx: clamp(cx, sX0 + vw / 2, sX1 - vw / 2),
-            cy: clamp(cy, sY0 + vh / 2, sY1 - vh / 2),
-            vw: vw,
+            cx: c.cx,
+            cy: c.cy,
+            vw: c.vw,
             until: hold > 0 ? Date.now() + hold * 1000 : 0     // 0 = hold until the next unlock
         });
         Shared.notify();
     }
     function zoomAt(px, py, factor) {
+        // The view is a rectangle in the spun frame (the image turned about its centre), so zooming
+        // at a screen point needs no correction for the spin.
         const v = liveView(), cw = canvas.width, aspect = canvas.height / canvas.width;
         const [vMin, vMax] = zoomLimits();
         // clamp first, and do nothing at a limit: zooming further must not move the view
@@ -449,8 +503,23 @@ WallpaperItem {
         const v = liveView(), s = v.vw / canvas.width;
         setManual(v.cx - dx * s, v.cy - dy * s, v.vw);
     }
+    // ---- pause while a fullscreen window is open (games): every screen freezes, downloads stop ------
+    readonly property int fullscreenHere: focusBlur.item ? focusBlur.item.fullscreenHere : 0
+    onFullscreenHereChanged: votePause()
+    function votePause() {
+        if (isGreeter) return;
+        const v = root.configuration.PauseWhenFullscreen && fullscreenHere > 0;
+        if (Shared.setVote(Screen.name || String(Screen.virtualX), v)) {
+            shell.run("pkill -" + (Shared.isPaused() ? "STOP" : "CONT") + " -f 'contents/code/get_image.py'");
+            console.log("roman.galactic:", Shared.isPaused() ? "paused for a fullscreen window" : "resumed");
+            Shared.notify();
+        }
+    }
+    property bool paused: false
+
     property bool manualLive: false
     function onSharedChanged() {
+        paused = Shared.isPaused();
         const m = Shared.getManual();
         manualLive = !!m;
         if (m && m.until > 0) {
@@ -506,21 +575,36 @@ WallpaperItem {
     property real viewOy: 0
     property bool zooming: true
 
+    property real spinAngle: 0   // degrees, clockwise, about the image centre (spin mode)
+    property real pivotX: 0      // the image centre in scene coords: the spin's origin
+    property real pivotY: 0
+    property real lastTickMs: 0
     function tick() {
         if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
+        lastTickMs = Date.now();
         const v = liveView();
         zooming = v.zooming;
+        spinAngle = spinAngleNow();
         k = canvas.width / v.vw;
         const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
         viewOx = v.cx - v.vw / 2;
         viewOy = v.cy - v.vh / 2;
         worldX = -viewOx * k - sx + margin;
         worldY = -viewOy * k - sy + margin;
+        const g = spinMode ? spinGeom() : null;
+        if (g) { pivotX = worldX + g.Cx * k; pivotY = worldY + g.Cy * k; }
 
-        // visible rect (rotated coords) incl. blur margin -> original-coords bounding box
-        const rx0 = viewOx + (sx - margin) / k, rx1 = viewOx + (sx + width + margin) / k;
-        const ry0 = viewOy + (sy - margin) / k, ry1 = viewOy + (sy + height + margin) / k;
+        // visible rect (scene px incl. blur margin), turned back by the spin, in rotated image coords
+        // -> original-coords bounding box
+        const ang = -spinAngle * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
+        let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
+        for (const [qx, qy] of [[0, 0], [width + 2 * margin, 0], [0, height + 2 * margin], [width + 2 * margin, height + 2 * margin]]) {
+            let x = qx, y = qy;
+            if (g) { const dx = qx - pivotX, dy = qy - pivotY; x = pivotX + dx * ca - dy * sa; y = pivotY + dx * sa + dy * ca; }
+            const ix = (x - worldX) / k, iy = (y - worldY) / k;
+            rx0 = Math.min(rx0, ix); rx1 = Math.max(rx1, ix); ry0 = Math.min(ry0, iy); ry1 = Math.max(ry1, iy);
+        }
         const a = toOrig(rx0, ry0), b = toOrig(rx1, ry1);
         const oX0 = Math.min(a[0], b[0]), oX1 = Math.max(a[0], b[0]);
         const oY0 = Math.min(a[1], b[1]), oY1 = Math.max(a[1], b[1]);
@@ -555,17 +639,17 @@ WallpaperItem {
         }
     }
 
-    Timer {
-        id: ticker
-        repeat: true
-        running: true
-        // keep each step under ~1/4 physical px: slow during the zoom, ~15 fps while panning
-        interval: root.manualLive ? 16
-                  : root.blurAmount > 0.5 ? 2000
-                  : root.zooming ? 2000
-                  : root.clamp(250 / Math.max(0.01, root.configuration.PanSpeed * Screen.devicePixelRatio), 66, 2000)
-        onTriggered: root.tick()
+    // Move every frame, so motion is smooth (2 s steps made a 1 h zoom visibly jump): at the display's
+    // rate while the mouse is moving the view, IdleFps otherwise, once a second while blurred (the
+    // motion can't be seen), not at all while locked or paused for a fullscreen window.
+    readonly property int frameMs: manualLive ? 0
+                                 : blurAmount > 0.5 ? 1000
+                                 : Math.round(1000 / Math.max(1, root.configuration.IdleFps))
+    FrameAnimation {
+        running: !root.locked && !root.paused && root.shownId !== ""
+        onTriggered: if (Date.now() - root.lastTickMs >= root.frameMs - 4) root.tick()
     }
+
 
     // ---- focused-window blur (not on the lock screen) -----------------------------------------------
     Loader {
@@ -587,6 +671,11 @@ WallpaperItem {
         height: root.height + 2 * root.margin
         visible: !fx.visible
         clip: true
+
+        Item {
+            id: spinner
+            width: scene.width; height: scene.height
+            transform: Rotation { origin.x: root.pivotX; origin.y: root.pivotY; angle: root.spinAngle }
 
         Item {
             id: world
@@ -628,6 +717,7 @@ WallpaperItem {
                 }
             }
         }
+        }
     }
 
     MultiEffect {
@@ -647,6 +737,8 @@ WallpaperItem {
     Component.onCompleted: {
         root.loading = true;
         updateCanvas();
+        if (Shared.getSpin().since === null && !Shared.getManual())
+            Shared.setSpin(0, Date.now());              // spin mode turns from load
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))
             shell.run(loginCmd);
         imageSwitched();

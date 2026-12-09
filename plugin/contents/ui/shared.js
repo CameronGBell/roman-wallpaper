@@ -25,3 +25,37 @@ function unlisten(f) {
     const i = listeners.indexOf(f);
     if (i >= 0) listeners.splice(i, 1);
 }
+
+// ---- pause while a fullscreen window (a game, a video) is open on any screen ----
+// Each screen votes; the animation clock stops while any vote is true and resumes where it was.
+var votes = {};
+var pauses = [];        // [startMs, endMs or null] of each pause
+function setVote(screen, v) {
+    const was = isPaused();
+    votes[screen] = v;
+    const now = isPaused();
+    if (now && !was) pauses.push([Date.now(), null]);
+    if (!now && was) pauses[pauses.length - 1][1] = Date.now();
+    return now !== was;
+}
+function isPaused() {
+    for (const k in votes) if (votes[k]) return true;
+    return false;
+}
+// ms spent paused after `from` (up to now)
+function pausedSince(from) {
+    const now = Date.now();
+    let t = 0;
+    for (const [a, b] of pauses) {
+        const e = b === null ? now : b;
+        if (e > from) t += e - Math.max(a, from);
+    }
+    return t;
+}
+// animation seconds since `from` (real ms), not counting pauses
+function activeSec(from) { return (Date.now() - from - pausedSince(from)) / 1000; }
+
+// ---- spin mode: angle (degrees) = a0 + speed * active time since `since` (null = frozen) ----
+var spin = { a0: 0, since: null };
+function getSpin() { return spin; }
+function setSpin(a0, since) { spin = { a0: a0, since: since }; }

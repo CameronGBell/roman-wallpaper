@@ -19,6 +19,14 @@ ColumnLayout {
     property bool cfg_ResetZoomOnUnlockDefault
     property int cfg_ManualHoldSeconds
     property int cfg_ManualHoldSecondsDefault
+    property int cfg_IdleMode
+    property int cfg_IdleModeDefault
+    property real cfg_SpinDegreesPerMinute
+    property real cfg_SpinDegreesPerMinuteDefault
+    property int cfg_IdleFps
+    property int cfg_IdleFpsDefault
+    property bool cfg_PauseWhenFullscreen
+    property bool cfg_PauseWhenFullscreenDefault
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -32,6 +40,29 @@ ColumnLayout {
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "When idle:" }
+        QQC2.ComboBox {
+            id: modeBox
+            model: ["Zoom in, then tour the image", "Spin about the image centre"]
+            currentIndex: page.cfg_IdleMode
+            onActivated: index => page.cfg_IdleMode = index
+        }
+        QQC2.Label { text: "at"; visible: page.cfg_IdleMode === 1 }
+        QQC2.SpinBox {
+            id: spinSpeedBox
+            visible: page.cfg_IdleMode === 1
+            from: 1; to: 600; stepSize: 1          // tenths of a degree per minute
+            editable: true
+            value: Math.round(page.cfg_SpinDegreesPerMinute * 10)
+            onValueModified: page.cfg_SpinDegreesPerMinute = value / 10
+            textFromValue: (v, locale) => (v / 10).toFixed(1) + "°/min"
+            valueFromText: (text, locale) => Math.round((parseFloat(text) || 0.1) * 10)
+        }
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        enabled: page.cfg_IdleMode === 0
         QQC2.Label { text: "Zoom in over:" }
         QQC2.SpinBox {
             id: zoomBox
@@ -62,6 +93,24 @@ ColumnLayout {
             text: "from the whole image to full detail, from login or a new pick (the tour follows). "
                 + "Applies to every screen."
         }
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "Frame rate when not being scrolled or dragged:" }
+        QQC2.ComboBox {
+            id: fpsBox
+            model: ["15 fps", "30 fps"]
+            currentIndex: page.cfg_IdleFps <= 15 ? 0 : 1
+            onActivated: index => page.cfg_IdleFps = index === 0 ? 15 : 30
+        }
+    }
+
+    QQC2.CheckBox {
+        id: pauseBox
+        text: "Pause while a fullscreen window (a game, a video) is open, downloads too"
+        checked: page.cfg_PauseWhenFullscreen
+        onToggled: page.cfg_PauseWhenFullscreen = checked
     }
 
     QQC2.CheckBox {
