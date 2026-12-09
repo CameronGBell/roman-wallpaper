@@ -440,6 +440,8 @@ WallpaperItem {
         inputOverlay = comp.createObject(loader, { wallpaper: root, folderLoader: loader });
         if (!inputOverlay)
             console.warn("roman.galactic: input overlay failed:", comp.errorString());
+        else
+            console.log("roman.galactic: desktop zoom/pan ready on", Screen.name, "after", attachTries + 1, "tries");
     }
     Timer { id: attachRetry; interval: 2000; onTriggered: root.attachInput() }
 
