@@ -9,16 +9,25 @@
     zoom over ZoomHours, ending centred on the image's focus point, then pan slowly on a
     Lissajous path that tours the whole image.
 
-    Tiles come from TileRoot/<image id>/; missing ones stream from the server while
-    contents/code/get_image.py downloads the image in the background.
+    The same plugin can be the lock screen wallpaper: there it reads the desktop's clock and settings
+    (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
+    pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
+
+    On the empty desktop scrolling / pinching zooms and dragging pans (InputOverlay.qml); the view is
+    shared by all screens, and ManualHoldSeconds after the last input the timeline carries on from it.
+
+    Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
+    ones stream from the server while contents/code/get_image.py downloads, in the background, just
+    the tiles this screen layout will show, in the order the timeline shows them.
 */
+import QtCore
 import QtQuick
 import QtQuick.Window
 import QtQuick.Effects
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
-import org.kde.taskmanager as TaskManager
 import "catalog.js" as Catalog
+import "shared.js" as Shared
 
 WallpaperItem {
     id: root
@@ -36,9 +45,11 @@ WallpaperItem {
     readonly property real rotW: rot === 90 || rot === 270 ? imgH : imgW   // rotated size
     readonly property real rotH: rot === 90 || rot === 270 ? imgW : imgH
     readonly property int baseLevel: Math.max(0, image.topLevel - Math.ceil(Math.log2(Math.max(imgW, imgH) / 1600)))
-    readonly property int maxLevel: image.topLevel - 1   // half resolution is the finest we zoom to
+    readonly property int maxLevel: image.topLevel      // the mouse can zoom to full resolution
 
     readonly property string tileRootPath: root.configuration.TileRoot
+        || decodeURIComponent(StandardPaths.writableLocation(StandardPaths.GenericDataLocation).toString()
+                              .replace(/^file:\/\//, "")) + "/roman-wallpaper/tiles"
     readonly property string tileRoot: "file://" + encodeURI(tileRootPath)
     readonly property int blurRadius: root.configuration.BlurRadius
     readonly property int margin: blurRadius + 8   // render past the edges so blur has no dark fringe
@@ -57,10 +68,17 @@ WallpaperItem {
         return [x, y];
     }
 
+    // kscreenlocker_greet runs this plugin when it's the lock screen wallpaper
+    readonly property bool isGreeter: Qt.application.name === "kscreenlocker_greet"
+    property bool ready: false    // set once startup is done, so setting changes made later propagate
+
     // ---- clock -----------------------------------------------------------------------------
-    property real loginMs: Date.now()
+    property real loginMs: isGreeter && root.configuration.SessionStartMs > 0 ? root.configuration.SessionStartMs
+                                                                             : Date.now()
+    property real resetMs: 0      // last unlock, when ResetZoomOnUnlock is on
+    readonly property real clockStartMs: Math.max(loginMs, resetMs)
     function elapsedSec() {
-        const start = Math.max(loginMs, root.configuration.StartedAt || 0);
+        const start = Math.max(clockStartMs, root.configuration.StartedAt || 0);
         return (Date.now() - start) / 1000 + root.configuration.TimeOffsetHours * 3600;
     }
 
@@ -73,6 +91,14 @@ WallpaperItem {
                 if (secs > 0 && secs * 1000 <= Date.now())
                     root.loginMs = secs * 1000;
                 root.tick();
+                lockSync.restart();
+            } else if (source === root.lockWatchCmd) {
+                disconnectSource(source);
+                const out = String(data["stdout"]);
+                if (out.indexOf("unlocked") >= 0) root.unlocked();
+                else if (out.indexOf("locked") >= 0) root.lockedNow();
+                lockWatchRearm.restart();
+                return;
             }
             disconnectSource(source);
         }
@@ -82,22 +108,107 @@ WallpaperItem {
 
     // ---- background download of the selected image --------------------------------------------
     function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+    // The downloader replays the timeline for this screen layout and fetches only the tiles it will
+    // show, earliest first. It exits at once if that exact plan already finished; flock keeps it to
+    // one copy per image however many screens ask.
     function startDownload() {
+        if (isGreeter)
+            return;
         const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
         const dir = tileRootPath + "/" + image.id;
-        shell.run("d=" + q(dir) + "; [ -e \"$d/.complete-" + maxLevel + "\" ] || { mkdir -p \"$d\" && "
+        const ss = Qt.application.screens, scr = [];
+        for (let i = 0; i < ss.length; i++)
+            scr.push([ss[i].virtualX, ss[i].virtualY, ss[i].width, ss[i].height, ss[i].devicePixelRatio]);
+        const cfg = root.configuration;
+        shell.run("d=" + q(dir) + "; mkdir -p \"$d\" && "
                   + "setsid -f flock -n \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
-                  + q(image.id) + " --max-level " + maxLevel + " >> \"$d/fetch.log\" 2>&1; }");
+                  + q(image.id) + " --screens " + q(JSON.stringify(scr))
+                  + " --zoom-hours " + cfg.ZoomHours + " --end-px " + cfg.EndImagePxPerPhysicalPx
+                  + " --pan-speed " + cfg.PanSpeed + " --margin " + margin
+                  + " --pan-hours " + cfg.PanDownloadHours + " >> \"$d/fetch.log\" 2>&1");
+    }
+    Timer { id: replanDownload; interval: 5000; onTriggered: root.startDownload() }
+
+    // A setting changed in one screen's settings (the image, the zoom length) is copied to every
+    // desktop, so the span stays one picture on one timeline.
+    function propagate(keys) {
+        if (isGreeter)
+            return;
+        const v = {};
+        for (const k of keys)
+            v[k] = k === "StartedAt" ? (root.configuration.StartedAt || Date.now()) : root.configuration[k];
+        const js = "const v = " + JSON.stringify(v) + "; desktops().forEach(d => { "
+                 + "if (d.wallpaperPlugin !== 'roman.galactic') return; "
+                 + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; let ch = false; "
+                 + "for (const k in v) if (String(d.readConfig(k)) !== String(v[k])) { d.writeConfig(k, v[k]); ch = true; } "
+                 + "if (ch) d.reloadConfig(); });";
+        shell.run("$(command -v qdbus6 || command -v qdbus) org.kde.plasmashell /PlasmaShell "
+                  + "org.kde.PlasmaShell.evaluateScript " + q(js));
+    }
+    readonly property bool resetOnUnlock: root.configuration.ResetZoomOnUnlock
+    onResetOnUnlockChanged: if (ready) propagate(["ResetZoomOnUnlock"])
+    readonly property real zoomHours: root.configuration.ZoomHours
+    onZoomHoursChanged: {
+        if (!ready)
+            return;
+        propagate(["ZoomHours"]);
+        replanDownload.restart();
+        lockSync.restart();
+        tick();
     }
 
-    // A pick made in one screen's settings is copied to every desktop, so the span stays one image.
-    function propagateSelection() {
-        const id = root.configuration.ImageId, t = root.configuration.StartedAt || Date.now();
-        const js = "desktops().forEach(d => { if (d.wallpaperPlugin !== 'roman.galactic') return; "
-                 + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; "
-                 + "if (d.readConfig('ImageId') !== '" + id + "') { d.writeConfig('ImageId', '" + id + "'); "
-                 + "d.writeConfig('StartedAt', " + t + "); d.reloadConfig(); } });";
-        shell.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript " + q(js));
+    // ---- lock screen ----------------------------------------------------------------------------------
+    // Copy what the timeline depends on into the lock screen's settings for this plugin, so that if it
+    // is the lock screen wallpaper it shows the same image at the same moment. Harmless otherwise.
+    property string lastLockSync: ""
+    function syncLockScreen() {
+        if (isGreeter)
+            return;
+        const c = root.configuration;
+        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", clockStartMs],
+                   ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
+                   ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
+                   ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs]];
+        const key = JSON.stringify(v);
+        if (key === lastLockSync)
+            return;
+        lastLockSync = key;
+        shell.run(v.map(kv => "kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper "
+                              + "--group roman.galactic --group General --key " + kv[0] + " " + q(kv[1])).join(" && "));
+    }
+    Timer { id: lockSync; interval: 3000; onTriggered: root.syncLockScreen() }
+
+    // Watch org.freedesktop.ScreenSaver.ActiveChanged: the command prints "locked" or "unlocked" at the
+    // next change and exits (or gives up after 6 h); it's re-armed each time. Locking pauses the view
+    // with the screen black; unlocking replays the launch reveal.
+    readonly property string lockWatchCmd: "bash -c " + q(
+        "exec 3< <(exec timeout 6h dbus-monitor --session "
+        + "\"type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'\"); p=$!; "
+        + "while read -r l <&3; do case $l in *'boolean true'*) echo locked; break;; "
+        + "*'boolean false'*) echo unlocked; break;; esac; done; kill $p 2>/dev/null")
+        + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
+    Timer { id: lockWatchRearm; interval: 500; onTriggered: if (!root.isGreeter) shell.run(root.lockWatchCmd) }
+
+    property bool locked: false
+    function lockedNow() {
+        locked = true;
+        baseShown = false;
+        layerA.clear(); layerB.clear();
+        layerA.level = -1; layerB.level = -1;
+    }
+    function unlocked() {
+        if (!locked)
+            lockedNow();   // missed the lock signal: start from black anyway
+        locked = false;
+        if (root.configuration.ResetZoomOnUnlock) {
+            resetMs = Date.now();   // the zoom starts over from the whole image
+            Shared.setManual(null);
+            Shared.setResume(null);
+            Shared.notify();
+            lockSync.restart();     // the next lock screen shows the same moment
+        }
+        startReveal();
+        tick();
     }
 
     property string shownId: ""
@@ -114,11 +225,12 @@ WallpaperItem {
         startReveal();
         startDownload();
         if (!first)
-            propagateSelection();
+            propagate(["ImageId", "StartedAt"]);
+        lockSync.restart();
         tick();
     }
 
-    // ---- launch reveal: tiles fade in on a wave spreading out from the centre of the main screen ----
+    // ---- launch reveal: tiles load and fade in on a wave spreading out from the centre of all screens ----
     property real revealStartMs: 0
     readonly property int waveMs: root.configuration.RevealSeconds * 1000
     property bool revealing: false
@@ -127,28 +239,52 @@ WallpaperItem {
         revealing = true;
         baseShown = false;
         revealDone.restart();
+        baseCap.restart();
     }
     Timer {
         id: revealDone
         interval: root.waveMs + root.configuration.TileFadeMs + 900
-        onTriggered: { root.revealing = false; root.baseShown = true; }
+        onTriggered: root.revealing = false
     }
+    // The low-res base layer is only a fallback: it stays hidden until the wave has finished and the
+    // detail tiles are in (or 30 s have passed), so it never flashes in ahead of the wave.
     property bool baseShown: false
+    onRevealingChanged: if (!revealing) Qt.callLater(root.maybeShowBase)
+    function maybeShowBase() {
+        if (!revealing && !baseShown && layers[front].allReady)
+            baseShown = true;
+    }
+    Timer { id: baseCap; interval: 30000; onTriggered: root.baseShown = true }
+
+    // distance (canvas px) from the wave centre to the centre of a tile at this level
+    function waveDist(level, c, r) {
+        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
+        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
+        return Math.hypot((p[0] - viewOx) * k - waveCx, (p[1] - viewOy) * k - waveCy);
+    }
     function revealDelay(level, c, r) {
         if (!revealing)
             return 0;
-        const s = Math.pow(2, image.topLevel - level), ts = 256 * s;
-        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        const cx = (p[0] - viewOx) * k, cy = (p[1] - viewOy) * k;   // tile centre, canvas px
-        const frac = clamp(Math.hypot(cx - mainCx, cy - mainCy) / waveReach, 0, 1);
+        const frac = clamp(waveDist(level, c, r) / waveReach, 0, 1);
         return revealStartMs + frac * waveMs + Math.random() * 250 - Date.now();
+    }
+    // load order: outward from the wave centre during the reveal, from this screen's centre afterwards
+    function tilePriority(level, c, r) {
+        if (revealing)
+            return waveDist(level, c, r);
+        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
+        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
+        const sx = Screen.virtualX - canvas.x + width / 2, sy = Screen.virtualY - canvas.y + height / 2;
+        return Math.hypot((p[0] - viewOx) * k - sx, (p[1] - viewOy) * k - sy);
     }
 
     // ---- canvas = bounding box of all screens ----------------------------------------------------
     property rect canvas: Qt.rect(0, 0, width, height)
     property real maxDpr: 1
-    property real mainCx: width / 2
+    property real mainCx: width / 2     // centre of the main screen (most physical pixels), canvas px
     property real mainCy: height / 2
+    property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
+    property real waveCy: height / 2
     property real waveReach: 1
     function updateCanvas() {
         const ss = Qt.application.screens;
@@ -162,59 +298,205 @@ WallpaperItem {
         if (ss.length === 0) { x0 = 0; y0 = 0; x1 = width; y1 = height; }
         canvas = Qt.rect(x0, y0, x1 - x0, y1 - y0);
         maxDpr = d;
-        // main screen = the one with the most physical pixels; the reveal wave starts at its centre
-        let best = -1, reach = 1;
+        let best = -1;
         for (let i = 0; i < ss.length; i++) {
             const s = ss[i], px = s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
             if (px > best) { best = px; mainCx = s.virtualX - x0 + s.width / 2; mainCy = s.virtualY - y0 + s.height / 2; }
         }
-        for (const [cx, cy] of [[0, 0], [canvas.width, 0], [0, canvas.height], [canvas.width, canvas.height]])
-            reach = Math.max(reach, Math.hypot(cx - mainCx, cy - mainCy));
-        waveReach = reach;
+        if (ss.length === 0) { mainCx = canvas.width / 2; mainCy = canvas.height / 2; }
+        waveCx = canvas.width / 2;
+        waveCy = canvas.height / 2;
+        waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
     }
     Connections {
         target: Qt.application
-        function onScreensChanged() { root.updateCanvas(); root.tick(); }
+        function onScreensChanged() { root.updateCanvas(); root.tick(); replanDownload.restart(); }
     }
 
     // ---- the shared view at time t -------------------------------------------------------------------
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-    function viewAt(t) {
+    // constants of the timeline for the current image, screens and settings
+    function frame() {
         const cfg = root.configuration;
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const [fX, fY] = image.focus;
-        const T = Math.max(1, cfg.ZoomHours * 3600);
         const cw = canvas.width, aspect = canvas.height / canvas.width;
         const v0 = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
-        const v1 = Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr);
-        let cx, cy, vw;
-        if (t < T) {
-            const p = Math.max(0, t / T);
-            vw = v0 * Math.pow(v1 / v0, p);
-            const ox = clamp(fX, sX0 + v0 / 2, sX1 - v0 / 2);
-            const oy = clamp(fY, sY0 + v0 * aspect / 2, sY1 - v0 * aspect / 2);
-            // the focus point's position on screen moves linearly to the centre while the scale shrinks
-            cx = fX - (1 - p) * (fX - ox) / v0 * vw;
-            cy = fY - (1 - p) * (fY - oy) / v0 * vw;
-        } else {
-            const tau = t - T, tau0 = 600;            // ease into the pan over ~10 min
-            const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
-            vw = v1;
-            const vh = v1 * aspect;
-            const mx = (sX0 + sX1) / 2, my = (sY0 + sY1) / 2;
-            const ax = Math.max(1, (sX1 - sX0 - vw) / 2), ay = Math.max(1, (sY1 - sY0 - vh) / 2);
-            const speed = cfg.PanSpeed * vw / cw;   // image px per second
-            const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
-            const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
-            cx = mx + ax * Math.sin(wx * u + Math.asin(clamp((fX - mx) / ax, -1, 1)));
-            cy = my + ay * Math.sin(wy * u + Math.asin(clamp((fY - my) / ay, -1, 1)));
-        }
-        const vh = vw * aspect;
-        cx = clamp(cx, sX0 + vw / 2, sX1 - vw / 2);
-        cy = clamp(cy, sY0 + vh / 2, sY1 - vh / 2);
-        return { cx: cx, cy: cy, vw: vw, vh: vh, zooming: t < T };
+        return { sX0: sX0, sY0: sY0, sX1: sX1, sY1: sY1, cw: cw, aspect: aspect, v0: v0,
+                 v1: Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr),
+                 T: Math.max(1, cfg.ZoomHours * 3600) };
     }
+    function finish(f, cx, cy, vw, zooming) {
+        const vh = vw * f.aspect;
+        return { cx: clamp(cx, f.sX0 + vw / 2, f.sX1 - vw / 2), cy: clamp(cy, f.sY0 + vh / 2, f.sY1 - vh / 2),
+                 vw: vw, vh: vh, zooming: zooming };
+    }
+    // the tour: a Lissajous path over the safe frame at view width vw, starting at (sx, sy)
+    function panAt(f, tau, sx, sy, vw) {
+        const tau0 = 600;                                   // ease into the pan over ~10 min
+        const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
+        const vh = vw * f.aspect;
+        const mx = (f.sX0 + f.sX1) / 2, my = (f.sY0 + f.sY1) / 2;
+        const ax = Math.max(1, (f.sX1 - f.sX0 - vw) / 2), ay = Math.max(1, (f.sY1 - f.sY0 - vh) / 2);
+        const speed = root.configuration.PanSpeed * vw / f.cw;   // image px per second
+        const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
+        const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
+        return finish(f, mx + ax * Math.sin(wx * u + Math.asin(clamp((sx - mx) / ax, -1, 1))),
+                      my + ay * Math.sin(wy * u + Math.asin(clamp((sy - my) / ay, -1, 1))), vw, false);
+    }
+    // the default timeline, t seconds after login / unlock / a new pick
+    function viewAt(t) {
+        const f = frame();
+        const [fX, fY] = image.focus;
+        if (t >= f.T)
+            return panAt(f, t - f.T, fX, fY, f.v1);
+        const p = Math.max(0, t / f.T);
+        const vw = f.v0 * Math.pow(f.v1 / f.v0, p);
+        const ox = clamp(fX, f.sX0 + f.v0 / 2, f.sX1 - f.v0 / 2);
+        const oy = clamp(fY, f.sY0 + f.v0 * f.aspect / 2, f.sY1 - f.v0 * f.aspect / 2);
+        // the focus point's position on screen moves linearly to the centre while the scale shrinks
+        return finish(f, fX - (1 - p) * (fX - ox) / f.v0 * vw, fY - (1 - p) * (fY - oy) / f.v0 * vw, vw, true);
+    }
+
+    // After the mouse lets go, carry on from where it left the view: still zooming in (at the
+    // normal rate, towards the point at the centre of the main screen) until the end zoom, then
+    // the tour; or, if it left the view at or past the end zoom, the tour straight away.
+    function makeResume(m) {
+        const f = frame();
+        const r = { imageId: m.imageId, startMs: Date.now(), cx: m.cx, cy: m.cy, vw: m.vw };
+        if (m.vw <= f.v1 * (1 + 1e-6) || f.v0 <= f.v1) {
+            r.mode = "pan";
+            return r;
+        }
+        r.mode = "zoom";
+        r.Tr = f.T * Math.log(m.vw / f.v1) / Math.log(f.v0 / f.v1);   // time left at the normal rate
+        r.ccx = mainCx; r.ccy = mainCy;                              // keep this canvas point fixed...
+        r.px = m.cx + (mainCx - f.cw / 2) * m.vw / f.cw;             // ...on this image point
+        r.py = m.cy + (mainCy - f.cw * f.aspect / 2) * m.vw / f.cw;
+        const e = resumeZoom(f, r, r.Tr);
+        r.ex = e.cx; r.ey = e.cy;
+        return r;
+    }
+    function resumeZoom(f, r, tau) {
+        const vw = r.vw * Math.pow(f.v1 / r.vw, clamp(tau / r.Tr, 0, 1));
+        return finish(f, r.px - (r.ccx - f.cw / 2) * vw / f.cw, r.py - (r.ccy - f.cw * f.aspect / 2) * vw / f.cw,
+                      vw, true);
+    }
+    function resumeView(r, now) {
+        const f = frame(), tau = Math.max(0, (now - r.startMs) / 1000);
+        if (r.mode === "pan")
+            return panAt(f, tau, r.cx, r.cy, r.vw);
+        if (tau < r.Tr)
+            return resumeZoom(f, r, tau);
+        return panAt(f, tau - r.Tr, r.ex, r.ey, f.v1);
+    }
+
+
+    // ---- manual zoom / pan (mouse on the empty desktop) ----------------------------------------------
+    function liveView() {
+        const now = Date.now(), m = Shared.getManual();
+        if (m && m.imageId === image.id) {
+            if (m.until === 0 || now < m.until)
+                return { cx: m.cx, cy: m.cy, vw: m.vw, vh: m.vw * canvas.height / canvas.width,
+                         zooming: false, manual: true };
+            Shared.setResume(makeResume(m));     // first screen to notice hands over for all of them
+            Shared.setManual(null);
+        }
+        const r = Shared.getResume();
+        if (r && r.imageId === image.id)
+            return resumeView(r, now);
+        return viewAt(elapsedSec());
+    }
+    // canvas px of a point in some item on this screen
+    function canvasPoint(item, x, y) {
+        const p = root.mapFromItem(item, x, y);
+        return Qt.point(p.x + Screen.virtualX - canvas.x, p.y + Screen.virtualY - canvas.y);
+    }
+    // view width limits: the whole safe frame .. 1 image px per physical px
+    function zoomLimits() {
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const aspect = canvas.height / canvas.width;
+        const vMax = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        return [Math.min(vMax, canvas.width * maxDpr), vMax];
+    }
+    function setManual(cx, cy, vw) {
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const aspect = canvas.height / canvas.width;
+        const [vMin, vMax] = zoomLimits();
+        vw = clamp(vw, vMin, vMax);
+        const vh = vw * aspect;
+        const hold = root.configuration.ManualHoldSeconds;
+        Shared.setManual({
+            imageId: image.id,
+            cx: clamp(cx, sX0 + vw / 2, sX1 - vw / 2),
+            cy: clamp(cy, sY0 + vh / 2, sY1 - vh / 2),
+            vw: vw,
+            until: hold > 0 ? Date.now() + hold * 1000 : 0     // 0 = hold until the next unlock
+        });
+        Shared.notify();
+    }
+    function zoomAt(px, py, factor) {
+        const v = liveView(), cw = canvas.width, aspect = canvas.height / canvas.width;
+        const [vMin, vMax] = zoomLimits();
+        // clamp first, and do nothing at a limit: zooming further must not move the view
+        const vw = clamp(v.vw / factor, vMin, vMax);
+        if (Math.abs(vw - v.vw) <= v.vw * 1e-6)
+            return;
+        const ix = v.cx - v.vw / 2 + px * v.vw / cw, iy = v.cy - v.vh / 2 + py * v.vw / cw;
+        setManual(ix - px * vw / cw + vw / 2, iy - py * vw / cw + vw * aspect / 2, vw);
+    }
+    function panBy(dx, dy) {
+        const v = liveView(), s = v.vw / canvas.width;
+        setManual(v.cx - dx * s, v.cy - dy * s, v.vw);
+    }
+    property bool manualLive: false
+    function onSharedChanged() {
+        const m = Shared.getManual();
+        manualLive = !!m;
+        if (m && m.until > 0) {
+            manualEnd.interval = Math.max(50, m.until - Date.now() + 30);
+            manualEnd.restart();
+        }
+        tick();
+    }
+    Timer { id: manualEnd; onTriggered: { root.manualLive = false; root.tick(); } }
+    Component.onDestruction: Shared.unlisten(onSharedChanged)
+
+    // Put InputOverlay into the desktop containment: inside the folder view's loader, so it sits
+    // above the folder view and below the widgets. Retries until the desktop has loaded.
+    property var inputOverlay: null
+    property int attachTries: 0
+    function findFolderLoader(item, depth) {
+        if (!item || depth > 14) return null;
+        if (item !== root && ("view" in item) && ("model" in item) && ("sourceComponent" in item))
+            return item;
+        const ch = item.children || [];
+        for (let i = 0; i < ch.length; i++) {
+            if (ch[i] === root) continue;
+            const f = findFolderLoader(ch[i], depth + 1);
+            if (f) return f;
+        }
+        return null;
+    }
+    function attachInput() {
+        if (isGreeter || inputOverlay)
+            return;
+        let top = root.parent;
+        while (top && top.parent && !("wallpaperItem" in top) && !("wallpaper" in top)) top = top.parent;
+        const loader = findFolderLoader(top || root.parent, 0);
+        if (!loader) {
+            if (++attachTries < 30) attachRetry.restart();
+            else console.warn("roman.galactic: no folder view found; desktop zoom/pan unavailable");
+            return;
+        }
+        const comp = Qt.createComponent("InputOverlay.qml");
+        inputOverlay = comp.createObject(loader, { wallpaper: root, folderLoader: loader });
+        if (!inputOverlay)
+            console.warn("roman.galactic: input overlay failed:", comp.errorString());
+        else
+            console.log("roman.galactic: desktop zoom/pan ready on", Screen.name, "after", attachTries + 1, "tries");
+    }
+    Timer { id: attachRetry; interval: 2000; onTriggered: root.attachInput() }
 
     // ---- per-screen placement ------------------------------------------------------------------------
     property real k: 0.05        // logical px per full-res image px
@@ -225,9 +507,9 @@ WallpaperItem {
     property bool zooming: true
 
     function tick() {
-        if (canvas.width <= 0 || width <= 0 || shownId === "")
+        if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
-        const v = viewAt(elapsedSec());
+        const v = liveView();
         zooming = v.zooming;
         k = canvas.width / v.vw;
         const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
@@ -266,8 +548,10 @@ WallpaperItem {
     Connections {
         target: root.layers[root.front]
         function onAllReadyChanged() {
-            if (root.layers[root.front].allReady)
+            if (root.layers[root.front].allReady) {
                 root.layers[1 - root.front].clear();
+                root.maybeShowBase();
+            }
         }
     }
 
@@ -276,47 +560,20 @@ WallpaperItem {
         repeat: true
         running: true
         // keep each step under ~1/4 physical px: slow during the zoom, ~15 fps while panning
-        interval: root.blurAmount > 0.5 ? 2000
+        interval: root.manualLive ? 16
+                  : root.blurAmount > 0.5 ? 2000
                   : root.zooming ? 2000
                   : root.clamp(250 / Math.max(0.01, root.configuration.PanSpeed * Screen.devicePixelRatio), 66, 2000)
         onTriggered: root.tick()
     }
 
-    // ---- focused-window blur ---------------------------------------------------------------------------
-    TaskManager.VirtualDesktopInfo { id: vdi }
-    TaskManager.ActivityInfo { id: ai }
-    TaskManager.TasksModel {
-        id: tasks
-        groupMode: TaskManager.TasksModel.GroupDisabled
-        screenGeometry: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
-        virtualDesktop: vdi.currentDesktop
-        activity: ai.currentActivity
-        filterByScreen: true
-        filterByVirtualDesktop: true
-        filterByActivity: true
-        filterMinimized: true
+    // ---- focused-window blur (not on the lock screen) -----------------------------------------------
+    Loader {
+        id: focusBlur
+        active: !root.isGreeter
+        source: "FocusBlur.qml"
     }
-    // Recount from scratch on every change (an incremental counter drifted and got stuck blurred).
-    property int activeHere: 0
-    function recountActive() {
-        let n = 0;
-        for (let i = 0; i < taskRepeater.count; i++) {
-            const it = taskRepeater.itemAt(i);
-            if (it && it.isActive) n++;
-        }
-        activeHere = n;
-    }
-    Repeater {
-        id: taskRepeater
-        model: tasks
-        onItemAdded: Qt.callLater(root.recountActive)
-        onItemRemoved: Qt.callLater(root.recountActive)
-        delegate: Item {
-            required property var model
-            readonly property bool isActive: model.IsActive === true
-            onIsActiveChanged: Qt.callLater(root.recountActive)
-        }
-    }
+    readonly property int activeHere: focusBlur.item ? focusBlur.item.activeHere : 0
     property real blurAmount: activeHere > 0 && blurRadius > 0 ? 1 : 0
     Behavior on blurAmount { NumberAnimation { duration: root.configuration.BlurAnimationMs; easing.type: Easing.InOutQuad } }
 
@@ -360,12 +617,14 @@ WallpaperItem {
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.configuration.TileFadeMs
                     revealDelay: root.revealDelay
+                    priority: root.tilePriority
                 }
                 TileLayer {
                     id: layerB
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.configuration.TileFadeMs
                     revealDelay: root.revealDelay
+                    priority: root.tilePriority
                 }
             }
         }
@@ -388,7 +647,14 @@ WallpaperItem {
     Component.onCompleted: {
         root.loading = true;
         updateCanvas();
-        shell.run(loginCmd);
+        if (!isGreeter || !(root.configuration.SessionStartMs > 0))
+            shell.run(loginCmd);
         imageSwitched();
+        if (!isGreeter) {
+            shell.run(lockWatchCmd);
+            Shared.listen(onSharedChanged);
+            attachInput();
+        }
+        ready = true;
     }
 }
