@@ -13,6 +13,9 @@
     (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
     pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
 
+    On the empty desktop the mouse wheel / pinch zooms and dragging pans (InputOverlay.qml); the view
+    is shared by all screens and glides back to the timeline after ManualHoldSeconds without input.
+
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
     the tiles this screen layout will show, in the order the timeline shows them.
@@ -24,6 +27,7 @@ import QtQuick.Effects
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 import "catalog.js" as Catalog
+import "shared.js" as Shared
 
 WallpaperItem {
     id: root
@@ -198,6 +202,7 @@ WallpaperItem {
         locked = false;
         if (root.configuration.ResetZoomOnUnlock) {
             resetMs = Date.now();   // the zoom starts over from the whole image
+            if (Shared.getManual()) { Shared.setManual(null); Shared.notify(); }
             lockSync.restart();     // the next lock screen shows the same moment
         }
         startReveal();
@@ -337,6 +342,107 @@ WallpaperItem {
         return { cx: cx, cy: cy, vw: vw, vh: vh, zooming: t < T };
     }
 
+    // ---- manual zoom / pan (mouse on the empty desktop) ----------------------------------------------
+    readonly property int blendMs: 4000
+    function smoothStep(x) { return x * x * (3 - 2 * x); }
+    function liveView() {
+        const t = elapsedSec(), v = viewAt(t), m = Shared.getManual();
+        if (!m || m.imageId !== image.id)
+            return v;
+        const now = Date.now();
+        if (m.until > 0 && now >= m.until + blendMs) {
+            Shared.setManual(null);
+            return v;
+        }
+        const aspect = canvas.height / canvas.width;
+        let cx = m.cx, cy = m.cy, vw = m.vw;
+        if (m.until > 0 && now > m.until) {   // glide back to the timeline
+            const s = smoothStep((now - m.until) / blendMs);
+            cx += (v.cx - cx) * s;
+            cy += (v.cy - cy) * s;
+            vw = Math.exp(Math.log(vw) + (Math.log(v.vw) - Math.log(vw)) * s);
+        }
+        return { cx: cx, cy: cy, vw: vw, vh: vw * aspect, zooming: false, manual: true };
+    }
+    // canvas px of a point in some item on this screen
+    function canvasPoint(item, x, y) {
+        const p = root.mapFromItem(item, x, y);
+        return Qt.point(p.x + Screen.virtualX - canvas.x, p.y + Screen.virtualY - canvas.y);
+    }
+    function setManual(cx, cy, vw) {
+        const [sX0, sY0, sX1, sY1] = image.safe;
+        const cw = canvas.width, aspect = canvas.height / canvas.width;
+        const vMax = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        const vMin = Math.min(vMax, cw * maxDpr);          // 1 image px per physical px
+        vw = clamp(vw, vMin, vMax);
+        const vh = vw * aspect;
+        const hold = root.configuration.ManualHoldSeconds;
+        Shared.setManual({
+            imageId: image.id,
+            cx: clamp(cx, sX0 + vw / 2, sX1 - vw / 2),
+            cy: clamp(cy, sY0 + vh / 2, sY1 - vh / 2),
+            vw: vw,
+            until: hold > 0 ? Date.now() + hold * 1000 : 0     // 0 = hold until the next unlock
+        });
+        Shared.notify();
+    }
+    function zoomAt(px, py, factor) {
+        const v = liveView(), cw = canvas.width, aspect = canvas.height / canvas.width;
+        const ix = v.cx - v.vw / 2 + px * v.vw / cw, iy = v.cy - v.vh / 2 + py * v.vw / cw;
+        const vw = v.vw / factor;
+        setManual(ix - px * vw / cw + vw / 2, iy - py * vw / cw + vw * aspect / 2, vw);
+    }
+    function panBy(dx, dy) {
+        const v = liveView(), s = v.vw / canvas.width;
+        setManual(v.cx - dx * s, v.cy - dy * s, v.vw);
+    }
+    property bool manualLive: false
+    function onSharedChanged() {
+        const m = Shared.getManual();
+        manualLive = !!m;
+        if (m && m.until > 0) {
+            manualEnd.interval = Math.max(100, m.until + blendMs - Date.now() + 200);
+            manualEnd.restart();
+        }
+        tick();
+    }
+    Timer { id: manualEnd; onTriggered: { root.manualLive = false; root.tick(); } }
+    Component.onDestruction: Shared.unlisten(onSharedChanged)
+
+    // Put InputOverlay into the desktop containment: inside the folder view's loader, so it sits
+    // above the folder view and below the widgets. Retries until the desktop has loaded.
+    property var inputOverlay: null
+    property int attachTries: 0
+    function findFolderLoader(item, depth) {
+        if (!item || depth > 14) return null;
+        if (item !== root && ("view" in item) && ("model" in item) && ("sourceComponent" in item))
+            return item;
+        const ch = item.children || [];
+        for (let i = 0; i < ch.length; i++) {
+            if (ch[i] === root) continue;
+            const f = findFolderLoader(ch[i], depth + 1);
+            if (f) return f;
+        }
+        return null;
+    }
+    function attachInput() {
+        if (isGreeter || inputOverlay)
+            return;
+        let top = root.parent;
+        while (top && top.parent && !("wallpaperItem" in top) && !("wallpaper" in top)) top = top.parent;
+        const loader = findFolderLoader(top || root.parent, 0);
+        if (!loader) {
+            if (++attachTries < 30) attachRetry.restart();
+            else console.warn("roman.galactic: no folder view found; desktop zoom/pan unavailable");
+            return;
+        }
+        const comp = Qt.createComponent("InputOverlay.qml");
+        inputOverlay = comp.createObject(loader, { wallpaper: root, folderLoader: loader });
+        if (!inputOverlay)
+            console.warn("roman.galactic: input overlay failed:", comp.errorString());
+    }
+    Timer { id: attachRetry; interval: 2000; onTriggered: root.attachInput() }
+
     // ---- per-screen placement ------------------------------------------------------------------------
     property real k: 0.05        // logical px per full-res image px
     property real worldX: 0
@@ -348,7 +454,7 @@ WallpaperItem {
     function tick() {
         if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
-        const v = viewAt(elapsedSec());
+        const v = liveView();
         zooming = v.zooming;
         k = canvas.width / v.vw;
         const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
@@ -365,7 +471,8 @@ WallpaperItem {
         const oY0 = Math.min(a[1], b[1]), oY1 = Math.max(a[1], b[1]);
 
         const imgPerPhys = 1 / (k * Screen.devicePixelRatio);
-        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
+        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel,
+                            v.manual ? image.topLevel : maxLevel);   // a mouse zoom may go to full resolution
         setLevel(level);
         const L = layers[front], ts = 256 * Math.pow(2, image.topLevel - level);
         L.sync(Math.floor(oX0 / ts), Math.floor(oX1 / ts), Math.floor(oY0 / ts), Math.floor(oY1 / ts));
@@ -399,7 +506,8 @@ WallpaperItem {
         repeat: true
         running: true
         // keep each step under ~1/4 physical px: slow during the zoom, ~15 fps while panning
-        interval: root.blurAmount > 0.5 ? 2000
+        interval: root.manualLive ? 16
+                  : root.blurAmount > 0.5 ? 2000
                   : root.zooming ? 2000
                   : root.clamp(250 / Math.max(0.01, root.configuration.PanSpeed * Screen.devicePixelRatio), 66, 2000)
         onTriggered: root.tick()
@@ -488,8 +596,11 @@ WallpaperItem {
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))
             shell.run(loginCmd);
         imageSwitched();
-        if (!isGreeter)
+        if (!isGreeter) {
             shell.run(lockWatchCmd);
+            Shared.listen(onSharedChanged);
+            attachInput();
+        }
         ready = true;
     }
 }

@@ -32,6 +32,10 @@
       <label>Start the zoom over from the whole image each time the screen is unlocked</label>
       <default>true</default>
     </entry>
+    <entry name="ManualHoldSeconds" type="Int">
+      <label>After zooming or dragging on the desktop, seconds without input before gliding back to the tour (0 = until unlock)</label>
+      <default>60</default>
+    </entry>
     <entry name="ZoomHours" type="Double">
       <label>Hours from fully zoomed out to fully zoomed in</label>
       <default>10</default>

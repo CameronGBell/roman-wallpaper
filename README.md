@@ -46,6 +46,13 @@ screens and shows the same moment. It only reads tiles already on disk. Test wit
 launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
 screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
+**Mouse on the empty desktop:** the wheel zooms around the pointer, a touchpad two-finger scroll pans,
+a touchpad pinch zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
+All screens move together, down to full resolution (tiles stream from NASA if not downloaded). After
+"return to the tour after" (60 s) without input the view glides back to the zoom/tour; 0 holds it until
+the next unlock. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
+work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
+
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
 serves the newest request first and otherwise fills the screen bottom-up.
@@ -81,4 +88,4 @@ serves the newest request first and otherwise fills the screen bottom-up.
 
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
-ImageId, ZoomHours and ResetZoomOnUnlock (both also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ImageId, ZoomHours, ResetZoomOnUnlock and ManualHoldSeconds (also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.

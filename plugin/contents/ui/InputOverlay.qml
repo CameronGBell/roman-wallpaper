@@ -1,0 +1,109 @@
+// Invisible layer the wallpaper inserts into the desktop containment, inside the folder view's
+// loader: above the folder view, below the widgets (so widgets keep all their input).
+//   mouse wheel            zoom around the pointer
+//   touchpad scroll        pan
+//   touchpad pinch         zoom
+//   left drag on empty     pan (Shift/Ctrl drag still draws the folder view's selection rectangle)
+// Everything else (right/middle click, presses on icons, modified presses) passes through to the
+// desktop. A plain left click clears the icon selection, and press-and-hold still enters edit mode.
+// A MouseArea is used rather than pointer handlers: handlers are offered every press under the
+// pointer, even ones a widget on top will take, and they starve the folder view of presses. The
+// one handler (touchpad pinch) sits on a child item, where it doesn't block clicks.
+import QtQuick
+
+MouseArea {
+    id: ov
+    anchors.fill: parent
+    z: 100000
+
+    property var wallpaper: null      // the WallpaperItem: canvasPoint(), zoomAt(), panBy(), locked
+    property var folderLoader: null   // gives the grid (to leave icons alone) and the selection model
+    readonly property var gridView: folderLoader && folderLoader.view && folderLoader.view.view
+                                    ? folderLoader.view.view : null
+    readonly property bool live: !!wallpaper && !wallpaper.locked
+
+    acceptedButtons: Qt.LeftButton
+    hoverEnabled: false
+    preventStealing: true
+
+    property point last
+    property bool dragged: false
+
+    // over a widget (applet container) rather than the empty desktop?
+    function overWidget(x, y) {
+        const layout = folderLoader ? folderLoader.parent : null;
+        if (!layout || !layout.childAt)
+            return false;
+        const p = layout.mapFromItem(ov, x, y);
+        const c = layout.childAt(p.x, p.y);
+        return !!c && c !== folderLoader;
+    }
+    function overIcon() {
+        const h = gridView ? gridView.hoveredItem : null;
+        return !!(h && !h.blank);
+    }
+
+    onPressed: mouse => {
+        if (!live || mouse.modifiers !== Qt.NoModifier || overIcon() || overWidget(mouse.x, mouse.y)) {
+            mouse.accepted = false;      // folder view / desktop handles it
+            return;
+        }
+        last = Qt.point(mouse.x, mouse.y);
+        dragged = false;
+    }
+    onPositionChanged: mouse => {
+        if (!dragged && Math.hypot(mouse.x - last.x, mouse.y - last.y) < 4)
+            return;
+        dragged = true;
+        cursorShape = Qt.ClosedHandCursor;
+        wallpaper.panBy(mouse.x - last.x, mouse.y - last.y);
+        last = Qt.point(mouse.x, mouse.y);
+    }
+    onReleased: mouse => {
+        cursorShape = Qt.ArrowCursor;
+        if (!dragged && folderLoader && folderLoader.model && folderLoader.model.clearSelection)
+            folderLoader.model.clearSelection();
+    }
+    onPressAndHold: mouse => {
+        // the desktop's own press-and-hold: enter edit mode when the layout allows it
+        const layout = folderLoader ? folderLoader.parent : null;
+        if (!dragged && layout && ("editMode" in layout) && layout.editModeCondition === 2 /* AfterPressAndHold */)
+            layout.editMode = true;
+    }
+    onCanceled: cursorShape = Qt.ArrowCursor
+
+    onWheel: wheel => {
+        if (!live || wheel.modifiers !== Qt.NoModifier || overWidget(wheel.x, wheel.y)) {
+            wheel.accepted = false;
+            return;
+        }
+        if (wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0) {
+            wallpaper.panBy(wheel.pixelDelta.x, wheel.pixelDelta.y);   // touchpad: content follows fingers
+        } else {
+            const notches = wheel.angleDelta.y / 120;
+            if (notches === 0) { wheel.accepted = false; return; }
+            const c = wallpaper.canvasPoint(ov, wheel.x, wheel.y);
+            wallpaper.zoomAt(c.x, c.y, Math.pow(1.2, notches));
+        }
+        wheel.accepted = true;
+    }
+
+    Item {
+        anchors.fill: parent
+        // Touchpad pinch arrives as a native gesture, which only pointer handlers receive. It doesn't
+        // involve presses, so it can't starve anything.
+        PinchHandler {
+            target: null
+            enabled: ov.live
+            acceptedDevices: PointerDevice.TouchPad
+            property real lastScale: 1
+            onActiveChanged: lastScale = 1
+            onActiveScaleChanged: {
+                if (!active) return;
+                const c = ov.wallpaper.canvasPoint(ov, centroid.position.x, centroid.position.y);
+                ov.wallpaper.zoomAt(c.x, c.y, activeScale / lastScale);
+                lastScale = activeScale;
+            }
+        }
+    }
+}

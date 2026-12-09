@@ -17,6 +17,8 @@ ColumnLayout {
     property real cfg_ZoomHoursDefault
     property bool cfg_ResetZoomOnUnlock
     property bool cfg_ResetZoomOnUnlockDefault
+    property int cfg_ManualHoldSeconds
+    property int cfg_ManualHoldSecondsDefault
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -67,6 +69,20 @@ ColumnLayout {
         text: "Start the zoom over each time the screen is unlocked"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "After scrolling or dragging on the desktop, return to the tour after:" }
+        QQC2.SpinBox {
+            id: holdBox
+            from: 0; to: 3600; stepSize: 10
+            editable: true
+            value: page.cfg_ManualHoldSeconds
+            onValueModified: page.cfg_ManualHoldSeconds = value
+            textFromValue: (v, locale) => v === 0 ? "next unlock" : v + " s"
+            valueFromText: (text, locale) => /unlock/i.test(text) ? 0 : (parseInt(text) || 0)
+        }
     }
 
     GridView {
