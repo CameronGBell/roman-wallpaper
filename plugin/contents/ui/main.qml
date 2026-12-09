@@ -120,6 +120,10 @@ WallpaperItem {
         for (let i = 0; i < ss.length; i++)
             scr.push([ss[i].virtualX, ss[i].virtualY, ss[i].width, ss[i].height, ss[i].devicePixelRatio]);
         const cfg = root.configuration;
+        // Only the selected image downloads: stop the others' downloaders. They pick up where they
+        // left off (valid tiles are skipped) whenever their image is selected again.
+        shell.run("ps -eo pid,args | awk -v id=" + q(image.id) + " '$2 == \"python3\" && "
+                  + "/contents\\/code\\/get_image\\.py/ && index($0, id) == 0 { print $1 }' | xargs -r kill");
         shell.run("d=" + q(dir) + "; mkdir -p \"$d\" && "
                   + "setsid -f flock -n \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
                   + q(image.id) + " --screens " + q(JSON.stringify(scr))

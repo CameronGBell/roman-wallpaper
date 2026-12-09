@@ -31,6 +31,8 @@ zoom and pan anywhere. The order follows the timeline for the connected screens:
 level, then the zoom level by level, then the tour for `PanDownloadHours` (24 h) in the order the path
 reaches it, then everything else (coarse levels first, middle outwards). Tiles not on disk yet stream
 from NASA. It re-orders when the screen layout changes.
+Only the selected image downloads: picking another stops the others' downloads, which carry on
+from where they stopped when their image is picked again.
 `get_image.py TILE_ROOT ID --screens '[[x,y,w,h,dpr],...]' --plan-only` prints the summary.
 
 **Zoom length:** set "Zoom in over" on the settings page (30 min to a week, in half hours). It's copied
