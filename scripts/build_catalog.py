@@ -99,7 +99,6 @@ def main():
         img, s = stitch_level(e, level)
         img = img.rotate(rot) if rot else img
         img.thumbnail_image(480).write_to_file(os.path.join(PLUGIN, "thumbs", image_id + ".jpg"), Q=88)
-        img.write_to_file(f"/tmp/claude-1000/s/103472260105/scratchpad/cat-{image_id}.jpg")
         x0, y0, x1, y1 = safe_rect(img)
         pad = 2  # one more overview pixel of safety
         e["safe"] = safe or [(x0 + pad) * s, (y0 + pad) * s, (x1 - pad) * s, (y1 - pad) * s]

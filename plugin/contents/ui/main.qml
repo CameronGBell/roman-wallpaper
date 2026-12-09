@@ -9,9 +9,11 @@
     zoom over ZoomHours, ending centred on the image's focus point, then pan slowly on a
     Lissajous path that tours the whole image.
 
-    Tiles come from TileRoot/<image id>/; missing ones stream from the server while
-    contents/code/get_image.py downloads the image in the background.
+    Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
+    ones stream from the server while contents/code/get_image.py downloads, in the background, just
+    the tiles this screen layout will show, in the order the timeline shows them.
 */
+import QtCore
 import QtQuick
 import QtQuick.Window
 import QtQuick.Effects
@@ -39,6 +41,8 @@ WallpaperItem {
     readonly property int maxLevel: image.topLevel - 1   // half resolution is the finest we zoom to
 
     readonly property string tileRootPath: root.configuration.TileRoot
+        || decodeURIComponent(StandardPaths.writableLocation(StandardPaths.GenericDataLocation).toString()
+                              .replace(/^file:\/\//, "")) + "/roman-wallpaper/tiles"
     readonly property string tileRoot: "file://" + encodeURI(tileRootPath)
     readonly property int blurRadius: root.configuration.BlurRadius
     readonly property int margin: blurRadius + 8   // render past the edges so blur has no dark fringe
@@ -82,13 +86,24 @@ WallpaperItem {
 
     // ---- background download of the selected image --------------------------------------------
     function q(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+    // The downloader replays the timeline for this screen layout and fetches only the tiles it will
+    // show, earliest first. It exits at once if that exact plan already finished; flock keeps it to
+    // one copy per image however many screens ask.
     function startDownload() {
         const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
         const dir = tileRootPath + "/" + image.id;
-        shell.run("d=" + q(dir) + "; [ -e \"$d/.complete-" + maxLevel + "\" ] || { mkdir -p \"$d\" && "
+        const ss = Qt.application.screens, scr = [];
+        for (let i = 0; i < ss.length; i++)
+            scr.push([ss[i].virtualX, ss[i].virtualY, ss[i].width, ss[i].height, ss[i].devicePixelRatio]);
+        const cfg = root.configuration;
+        shell.run("d=" + q(dir) + "; mkdir -p \"$d\" && "
                   + "setsid -f flock -n \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
-                  + q(image.id) + " --max-level " + maxLevel + " >> \"$d/fetch.log\" 2>&1; }");
+                  + q(image.id) + " --screens " + q(JSON.stringify(scr))
+                  + " --zoom-hours " + cfg.ZoomHours + " --end-px " + cfg.EndImagePxPerPhysicalPx
+                  + " --pan-speed " + cfg.PanSpeed + " --margin " + margin
+                  + " --pan-hours " + cfg.PanDownloadHours + " >> \"$d/fetch.log\" 2>&1");
     }
+    Timer { id: replanDownload; interval: 5000; onTriggered: root.startDownload() }
 
     // A pick made in one screen's settings is copied to every desktop, so the span stays one image.
     function propagateSelection() {
@@ -97,7 +112,8 @@ WallpaperItem {
                  + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; "
                  + "if (d.readConfig('ImageId') !== '" + id + "') { d.writeConfig('ImageId', '" + id + "'); "
                  + "d.writeConfig('StartedAt', " + t + "); d.reloadConfig(); } });";
-        shell.run("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript " + q(js));
+        shell.run("$(command -v qdbus6 || command -v qdbus) org.kde.plasmashell /PlasmaShell "
+                  + "org.kde.PlasmaShell.evaluateScript " + q(js));
     }
 
     property string shownId: ""
@@ -118,7 +134,7 @@ WallpaperItem {
         tick();
     }
 
-    // ---- launch reveal: tiles fade in on a wave spreading out from the centre of the main screen ----
+    // ---- launch reveal: tiles load and fade in on a wave spreading out from the centre of all screens ----
     property real revealStartMs: 0
     readonly property int waveMs: root.configuration.RevealSeconds * 1000
     property bool revealing: false
@@ -127,28 +143,50 @@ WallpaperItem {
         revealing = true;
         baseShown = false;
         revealDone.restart();
+        baseCap.restart();
     }
     Timer {
         id: revealDone
         interval: root.waveMs + root.configuration.TileFadeMs + 900
-        onTriggered: { root.revealing = false; root.baseShown = true; }
+        onTriggered: root.revealing = false
     }
+    // The low-res base layer is only a fallback: it stays hidden until the wave has finished and the
+    // detail tiles are in (or 30 s have passed), so it never flashes in ahead of the wave.
     property bool baseShown: false
+    onRevealingChanged: if (!revealing) Qt.callLater(root.maybeShowBase)
+    function maybeShowBase() {
+        if (!revealing && !baseShown && layers[front].allReady)
+            baseShown = true;
+    }
+    Timer { id: baseCap; interval: 30000; onTriggered: root.baseShown = true }
+
+    // distance (canvas px) from the wave centre to the centre of a tile at this level
+    function waveDist(level, c, r) {
+        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
+        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
+        return Math.hypot((p[0] - viewOx) * k - waveCx, (p[1] - viewOy) * k - waveCy);
+    }
     function revealDelay(level, c, r) {
         if (!revealing)
             return 0;
-        const s = Math.pow(2, image.topLevel - level), ts = 256 * s;
-        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        const cx = (p[0] - viewOx) * k, cy = (p[1] - viewOy) * k;   // tile centre, canvas px
-        const frac = clamp(Math.hypot(cx - mainCx, cy - mainCy) / waveReach, 0, 1);
+        const frac = clamp(waveDist(level, c, r) / waveReach, 0, 1);
         return revealStartMs + frac * waveMs + Math.random() * 250 - Date.now();
+    }
+    // load order: outward from the wave centre during the reveal, from this screen's centre afterwards
+    function tilePriority(level, c, r) {
+        if (revealing)
+            return waveDist(level, c, r);
+        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
+        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
+        const sx = Screen.virtualX - canvas.x + width / 2, sy = Screen.virtualY - canvas.y + height / 2;
+        return Math.hypot((p[0] - viewOx) * k - sx, (p[1] - viewOy) * k - sy);
     }
 
     // ---- canvas = bounding box of all screens ----------------------------------------------------
     property rect canvas: Qt.rect(0, 0, width, height)
     property real maxDpr: 1
-    property real mainCx: width / 2
-    property real mainCy: height / 2
+    property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
+    property real waveCy: height / 2
     property real waveReach: 1
     function updateCanvas() {
         const ss = Qt.application.screens;
@@ -162,19 +200,13 @@ WallpaperItem {
         if (ss.length === 0) { x0 = 0; y0 = 0; x1 = width; y1 = height; }
         canvas = Qt.rect(x0, y0, x1 - x0, y1 - y0);
         maxDpr = d;
-        // main screen = the one with the most physical pixels; the reveal wave starts at its centre
-        let best = -1, reach = 1;
-        for (let i = 0; i < ss.length; i++) {
-            const s = ss[i], px = s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
-            if (px > best) { best = px; mainCx = s.virtualX - x0 + s.width / 2; mainCy = s.virtualY - y0 + s.height / 2; }
-        }
-        for (const [cx, cy] of [[0, 0], [canvas.width, 0], [0, canvas.height], [canvas.width, canvas.height]])
-            reach = Math.max(reach, Math.hypot(cx - mainCx, cy - mainCy));
-        waveReach = reach;
+        waveCx = canvas.width / 2;
+        waveCy = canvas.height / 2;
+        waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
     }
     Connections {
         target: Qt.application
-        function onScreensChanged() { root.updateCanvas(); root.tick(); }
+        function onScreensChanged() { root.updateCanvas(); root.tick(); replanDownload.restart(); }
     }
 
     // ---- the shared view at time t -------------------------------------------------------------------
@@ -266,8 +298,10 @@ WallpaperItem {
     Connections {
         target: root.layers[root.front]
         function onAllReadyChanged() {
-            if (root.layers[root.front].allReady)
+            if (root.layers[root.front].allReady) {
                 root.layers[1 - root.front].clear();
+                root.maybeShowBase();
+            }
         }
     }
 
@@ -360,12 +394,14 @@ WallpaperItem {
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.configuration.TileFadeMs
                     revealDelay: root.revealDelay
+                    priority: root.tilePriority
                 }
                 TileLayer {
                     id: layerB
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.configuration.TileFadeMs
                     revealDelay: root.revealDelay
+                    priority: root.tilePriority
                 }
             }
         }

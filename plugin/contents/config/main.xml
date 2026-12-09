@@ -13,7 +13,7 @@
       <default>0</default>
     </entry>
     <entry name="RevealSeconds" type="Double">
-      <label>Launch reveal: seconds for the tile wave to spread from the main screen's centre to the far corners</label>
+      <label>Launch reveal: seconds for the tile wave to spread from the centre of all screens to the far corners</label>
       <default>4.5</default>
     </entry>
     <entry name="TileFadeMs" type="Int">
@@ -21,8 +21,8 @@
       <default>1000</default>
     </entry>
     <entry name="TileRoot" type="String">
-      <label>Folder holding the Deep Zoom tiles (IMAGE_ID/LEVEL/COL_ROW.ext)</label>
-      <default>/home/princeps/Documents/Code stuff/PC-and-KDE/roman-wallpaper/tiles</default>
+      <label>Folder holding the Deep Zoom tiles (IMAGE_ID/LEVEL/COL_ROW.ext); empty = ~/.local/share/roman-wallpaper/tiles</label>
+      <default></default>
     </entry>
     <entry name="ZoomHours" type="Double">
       <label>Hours from fully zoomed out to fully zoomed in</label>
@@ -35,6 +35,10 @@
     <entry name="PanSpeed" type="Double">
       <label>Pan speed after the zoom, in logical screen pixels per second</label>
       <default>3</default>
+    </entry>
+    <entry name="PanDownloadHours" type="Double">
+      <label>How many hours of the pan to download ahead (tiles reached later stream from NASA)</label>
+      <default>24</default>
     </entry>
     <entry name="BlurRadius" type="Int">
       <label>Blur radius when a focused window is on the screen</label>
