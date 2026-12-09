@@ -15,6 +15,8 @@ ColumnLayout {
     property real cfg_StartedAtDefault
     property real cfg_ZoomHours
     property real cfg_ZoomHoursDefault
+    property bool cfg_ResetZoomOnUnlock
+    property bool cfg_ResetZoomOnUnlockDefault
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -58,6 +60,13 @@ ColumnLayout {
             text: "from the whole image to full detail, from login or a new pick (the tour follows). "
                 + "Applies to every screen."
         }
+    }
+
+    QQC2.CheckBox {
+        id: resetBox
+        text: "Start the zoom over each time the screen is unlocked"
+        checked: page.cfg_ResetZoomOnUnlock
+        onToggled: page.cfg_ResetZoomOnUnlock = checked
     }
 
     GridView {

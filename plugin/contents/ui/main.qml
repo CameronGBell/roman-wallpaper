@@ -11,7 +11,7 @@
 
     The same plugin can be the lock screen wallpaper: there it reads the desktop's clock and settings
     (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
-    pauses the view and unlocking replays the launch reveal.
+    pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
 
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
@@ -71,8 +71,10 @@ WallpaperItem {
     // ---- clock -----------------------------------------------------------------------------
     property real loginMs: isGreeter && root.configuration.SessionStartMs > 0 ? root.configuration.SessionStartMs
                                                                              : Date.now()
+    property real resetMs: 0      // last unlock, when ResetZoomOnUnlock is on
+    readonly property real clockStartMs: Math.max(loginMs, resetMs)
     function elapsedSec() {
-        const start = Math.max(loginMs, root.configuration.StartedAt || 0);
+        const start = Math.max(clockStartMs, root.configuration.StartedAt || 0);
         return (Date.now() - start) / 1000 + root.configuration.TimeOffsetHours * 3600;
     }
 
@@ -139,6 +141,8 @@ WallpaperItem {
         shell.run("$(command -v qdbus6 || command -v qdbus) org.kde.plasmashell /PlasmaShell "
                   + "org.kde.PlasmaShell.evaluateScript " + q(js));
     }
+    readonly property bool resetOnUnlock: root.configuration.ResetZoomOnUnlock
+    onResetOnUnlockChanged: if (ready) propagate(["ResetZoomOnUnlock"])
     readonly property real zoomHours: root.configuration.ZoomHours
     onZoomHoursChanged: {
         if (!ready)
@@ -157,7 +161,7 @@ WallpaperItem {
         if (isGreeter)
             return;
         const c = root.configuration;
-        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", loginMs],
+        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", clockStartMs],
                    ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
                    ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
                    ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs]];
@@ -192,6 +196,10 @@ WallpaperItem {
         if (!locked)
             lockedNow();   // missed the lock signal: start from black anyway
         locked = false;
+        if (root.configuration.ResetZoomOnUnlock) {
+            resetMs = Date.now();   // the zoom starts over from the whole image
+            lockSync.restart();     // the next lock screen shows the same moment
+        }
         startReveal();
         tick();
     }

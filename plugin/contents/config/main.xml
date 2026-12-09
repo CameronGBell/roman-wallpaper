@@ -28,6 +28,10 @@
       <label>Folder holding the Deep Zoom tiles (IMAGE_ID/LEVEL/COL_ROW.ext); empty = ~/.local/share/roman-wallpaper/tiles</label>
       <default></default>
     </entry>
+    <entry name="ResetZoomOnUnlock" type="Bool">
+      <label>Start the zoom over from the whole image each time the screen is unlocked</label>
+      <default>true</default>
+    </entry>
     <entry name="ZoomHours" type="Double">
       <label>Hours from fully zoomed out to fully zoomed in</label>
       <default>10</default>

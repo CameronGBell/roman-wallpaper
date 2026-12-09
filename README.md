@@ -43,7 +43,8 @@ screens and shows the same moment. It only reads tiles already on disk. Test wit
 `/usr/lib/kscreenlocker_greet --testing`.
 
 **After unlock:** locking pauses the desktop (black under the lock screen); unlocking replays the
-launch reveal. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
+launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
+screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
@@ -80,4 +81,4 @@ serves the newest request first and otherwise fills the screen bottom-up.
 
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
-ImageId, ZoomHours (also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ImageId, ZoomHours and ResetZoomOnUnlock (both also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
