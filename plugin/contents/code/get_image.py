@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Download the Deep Zoom tiles one catalog image actually needs, in the order the wallpaper needs them.
+"""Download every Deep Zoom tile of one catalog image, in the order the wallpaper needs them.
 
-The wallpaper's timeline is deterministic: zoom in over ZoomHours from the safe frame to the end
-zoom, then pan on a Lissajous path. This script replays that timeline for the given screen layout
-(the same maths as main.qml's viewAt() and tick()) and records, for every tile of every level, the
-first moment any screen shows it. It then downloads only those tiles, earliest first:
+The wallpaper can be zoomed and panned anywhere with the mouse, so the whole image (every level,
+full resolution included) is fetched. The order comes from replaying the wallpaper's timeline for
+the given screen layout (the same maths as main.qml's viewAt() and tick()):
 
   1. the small base level (the fallback layer),
   2. the zoom, level by level as each one comes into use,
-  3. the pan, in the order the path reaches each part of the image, up to --pan-hours.
-
-Tiles outside the safe frame, levels finer than the plugin ever shows, and the parts of
-intermediate levels the zoom never passes over are never fetched. Anything the pan reaches after
---pan-hours streams from the server if it's ever needed.
+  3. the tour, in the order the path reaches each part of the image, up to --pan-hours,
+  4. everything else, coarse levels first, each from the middle outwards.
 
 Run by the wallpaper plugin (detached, one copy per image via flock), or by hand:
   get_image.py TILE_ROOT IMAGE_ID --screens '[[x,y,w,h,dpr],...]' [--zoom-hours 10] [--end-px 2]
-               [--pan-speed 3] [--margin 48] [--pan-hours 24] [--workers 6] [--plan-only] [--prune]
+               [--pan-speed 3] [--margin 48] [--pan-hours 24] [--workers 6] [--plan-only]
 Without --screens it assumes one 1920x1080 screen. Resumable: valid tiles on disk are skipped.
 Standard library only, so it runs under plasmashell without the project venv.
 """
@@ -33,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 CATALOG = os.path.join(HERE, "..", "catalog.json")
 UA = "Mozilla/5.0 (X11; Linux x86_64) roman-wallpaper/1.1"
-PLAN_VERSION = 1  # bump when the planning maths changes, so finished plans are redone
+PLAN_VERSION = 2  # bump when the planning maths changes, so finished plans are redone
 
 
 def load_entry(image_id):
@@ -78,7 +74,7 @@ class Timeline:
         self.T = max(1, zoom_hours * 3600)
         self.end_px, self.pan_speed = end_px, pan_speed
         self.base = base_level(e)
-        self.max_level = self.top - 1   # half resolution is the finest the plugin zooms to
+        self.max_level = self.top - 1   # the timeline itself never needs finer than half resolution
 
     def to_orig(self, x, y):
         r, W, H = self.rot, self.W, self.H
@@ -206,7 +202,7 @@ def fetch(e, root, level, c, r):
 
 
 def hours(t):
-    return "base" if t < 0 else f"{t / 3600:.1f} h"
+    return "base" if t < 0 else "rest of image" if t == math.inf else f"{t / 3600:.1f} h"
 
 
 def main():
@@ -219,11 +215,9 @@ def main():
     ap.add_argument("--end-px", type=float, default=2, help="EndImagePxPerPhysicalPx")
     ap.add_argument("--pan-speed", type=float, default=3)
     ap.add_argument("--margin", type=float, default=48, help="blur margin, logical px (BlurRadius + 8)")
-    ap.add_argument("--pan-hours", type=float, default=24, help="how much of the pan to download ahead")
+    ap.add_argument("--pan-hours", type=float, default=24, help="hours of the tour to put first in the order")
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--plan-only", action="store_true", help="print the plan, download nothing")
-    ap.add_argument("--prune", action="store_true",
-                    help="delete tiles on disk that the plan doesn't use (with --plan-only: just count them)")
+    ap.add_argument("--plan-only", action="store_true", help="print the order's summary, download nothing")
     ap.add_argument("--max-level", type=int, default=None, help=argparse.SUPPRESS)  # old plugin versions
     a = ap.parse_args()
 
@@ -236,36 +230,23 @@ def main():
                                    a.end_px, a.pan_speed, a.margin, a.pan_hours]).encode()).hexdigest()[:16]
     img_dir = os.path.join(a.root, e["id"])
     done_marker = os.path.join(img_dir, ".complete")
-    if not a.plan_only and not a.prune and os.path.exists(done_marker) and open(done_marker).read().strip() == key:
+    if not a.plan_only and os.path.exists(done_marker) and open(done_marker).read().strip() == key:
         return  # this exact plan already finished
 
     t0 = time.time()
     tl = Timeline(e, screens, a.zoom_hours, a.end_px, a.pan_speed, a.margin)
     need = plan(tl, a.pan_hours)
-    jobs = sorted(need, key=lambda k: (need[k], k))
-    full = sum(grid(e, L)[0] * grid(e, L)[1] for L in range(0, tl.max_level + 1))
-    by_level = {}
-    for L, _, _ in jobs:
-        by_level[L] = by_level.get(L, 0) + 1
-    print(f"{time.strftime('%F %T')} {e['id']} ({e['title']}) plan {key}: {len(jobs)} tiles "
-          f"(levels 0-{tl.max_level} hold {full}); per level {dict(sorted(by_level.items()))}; "
-          f"planned in {time.time() - t0:.1f} s", flush=True)
+    first = sorted(need, key=lambda k: (need[k], k))
+    rest = []
+    for L in range(0, tl.top + 1):
+        cols, rows = grid(e, L)
+        rest += sorted(((L, c, r) for r in range(rows) for c in range(cols) if (L, c, r) not in need),
+                       key=lambda k: (k[1] - cols / 2) ** 2 + (k[2] - rows / 2) ** 2)
+    jobs = first + rest
+    need.update({k: math.inf for k in rest})
+    print(f"{time.strftime('%F %T')} {e['id']} ({e['title']}) plan {key}: all {len(jobs)} tiles of levels "
+          f"0-{tl.top}, the {len(first)} the timeline shows first; planned in {time.time() - t0:.1f} s", flush=True)
 
-    if a.prune:
-        wanted = {f"{L}/{c}_{r}.{ext}" for L, c, r in need}
-        n = size = 0
-        for L in range(0, tl.top + 1):
-            d = os.path.join(img_dir, str(L))
-            if not os.path.isdir(d):
-                continue
-            for name in os.listdir(d):
-                if name.endswith("." + ext) and f"{L}/{name}" not in wanted:
-                    p = os.path.join(d, name)
-                    n += 1
-                    size += os.path.getsize(p)
-                    if not a.plan_only:
-                        os.remove(p)
-        print(f"{'would delete' if a.plan_only else 'deleted'} {n} unused tiles, {size / 1e9:.2f} GB", flush=True)
     if a.plan_only:
         return
 

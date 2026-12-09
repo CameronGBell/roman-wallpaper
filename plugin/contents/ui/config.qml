@@ -73,10 +73,10 @@ ColumnLayout {
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
-        QQC2.Label { text: "After scrolling or dragging on the desktop, return to the tour after:" }
+        QQC2.Label { text: "After scrolling or dragging on the desktop, carry on zooming / touring after:" }
         QQC2.SpinBox {
             id: holdBox
-            from: 0; to: 3600; stepSize: 10
+            from: 0; to: 3600; stepSize: 5
             editable: true
             value: page.cfg_ManualHoldSeconds
             onValueModified: page.cfg_ManualHoldSeconds = value

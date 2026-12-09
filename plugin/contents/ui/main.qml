@@ -13,8 +13,8 @@
     (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
     pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
 
-    On the empty desktop the mouse wheel / pinch zooms and dragging pans (InputOverlay.qml); the view
-    is shared by all screens and glides back to the timeline after ManualHoldSeconds without input.
+    On the empty desktop scrolling / pinching zooms and dragging pans (InputOverlay.qml); the view is
+    shared by all screens, and ManualHoldSeconds after the last input the timeline carries on from it.
 
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
@@ -45,7 +45,7 @@ WallpaperItem {
     readonly property real rotW: rot === 90 || rot === 270 ? imgH : imgW   // rotated size
     readonly property real rotH: rot === 90 || rot === 270 ? imgW : imgH
     readonly property int baseLevel: Math.max(0, image.topLevel - Math.ceil(Math.log2(Math.max(imgW, imgH) / 1600)))
-    readonly property int maxLevel: image.topLevel - 1   // half resolution is the finest we zoom to
+    readonly property int maxLevel: image.topLevel      // the mouse can zoom to full resolution
 
     readonly property string tileRootPath: root.configuration.TileRoot
         || decodeURIComponent(StandardPaths.writableLocation(StandardPaths.GenericDataLocation).toString()
@@ -202,7 +202,9 @@ WallpaperItem {
         locked = false;
         if (root.configuration.ResetZoomOnUnlock) {
             resetMs = Date.now();   // the zoom starts over from the whole image
-            if (Shared.getManual()) { Shared.setManual(null); Shared.notify(); }
+            Shared.setManual(null);
+            Shared.setResume(null);
+            Shared.notify();
             lockSync.restart();     // the next lock screen shows the same moment
         }
         startReveal();
@@ -279,6 +281,8 @@ WallpaperItem {
     // ---- canvas = bounding box of all screens ----------------------------------------------------
     property rect canvas: Qt.rect(0, 0, width, height)
     property real maxDpr: 1
+    property real mainCx: width / 2     // centre of the main screen (most physical pixels), canvas px
+    property real mainCy: height / 2
     property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
     property real waveCy: height / 2
     property real waveReach: 1
@@ -294,6 +298,12 @@ WallpaperItem {
         if (ss.length === 0) { x0 = 0; y0 = 0; x1 = width; y1 = height; }
         canvas = Qt.rect(x0, y0, x1 - x0, y1 - y0);
         maxDpr = d;
+        let best = -1;
+        for (let i = 0; i < ss.length; i++) {
+            const s = ss[i], px = s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
+            if (px > best) { best = px; mainCx = s.virtualX - x0 + s.width / 2; mainCy = s.virtualY - y0 + s.height / 2; }
+        }
+        if (ss.length === 0) { mainCx = canvas.width / 2; mainCy = canvas.height / 2; }
         waveCx = canvas.width / 2;
         waveCy = canvas.height / 2;
         waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
@@ -306,63 +316,96 @@ WallpaperItem {
     // ---- the shared view at time t -------------------------------------------------------------------
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-    function viewAt(t) {
+    // constants of the timeline for the current image, screens and settings
+    function frame() {
         const cfg = root.configuration;
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const [fX, fY] = image.focus;
-        const T = Math.max(1, cfg.ZoomHours * 3600);
         const cw = canvas.width, aspect = canvas.height / canvas.width;
         const v0 = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
-        const v1 = Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr);
-        let cx, cy, vw;
-        if (t < T) {
-            const p = Math.max(0, t / T);
-            vw = v0 * Math.pow(v1 / v0, p);
-            const ox = clamp(fX, sX0 + v0 / 2, sX1 - v0 / 2);
-            const oy = clamp(fY, sY0 + v0 * aspect / 2, sY1 - v0 * aspect / 2);
-            // the focus point's position on screen moves linearly to the centre while the scale shrinks
-            cx = fX - (1 - p) * (fX - ox) / v0 * vw;
-            cy = fY - (1 - p) * (fY - oy) / v0 * vw;
-        } else {
-            const tau = t - T, tau0 = 600;            // ease into the pan over ~10 min
-            const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
-            vw = v1;
-            const vh = v1 * aspect;
-            const mx = (sX0 + sX1) / 2, my = (sY0 + sY1) / 2;
-            const ax = Math.max(1, (sX1 - sX0 - vw) / 2), ay = Math.max(1, (sY1 - sY0 - vh) / 2);
-            const speed = cfg.PanSpeed * vw / cw;   // image px per second
-            const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
-            const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
-            cx = mx + ax * Math.sin(wx * u + Math.asin(clamp((fX - mx) / ax, -1, 1)));
-            cy = my + ay * Math.sin(wy * u + Math.asin(clamp((fY - my) / ay, -1, 1)));
-        }
-        const vh = vw * aspect;
-        cx = clamp(cx, sX0 + vw / 2, sX1 - vw / 2);
-        cy = clamp(cy, sY0 + vh / 2, sY1 - vh / 2);
-        return { cx: cx, cy: cy, vw: vw, vh: vh, zooming: t < T };
+        return { sX0: sX0, sY0: sY0, sX1: sX1, sY1: sY1, cw: cw, aspect: aspect, v0: v0,
+                 v1: Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr),
+                 T: Math.max(1, cfg.ZoomHours * 3600) };
+    }
+    function finish(f, cx, cy, vw, zooming) {
+        const vh = vw * f.aspect;
+        return { cx: clamp(cx, f.sX0 + vw / 2, f.sX1 - vw / 2), cy: clamp(cy, f.sY0 + vh / 2, f.sY1 - vh / 2),
+                 vw: vw, vh: vh, zooming: zooming };
+    }
+    // the tour: a Lissajous path over the safe frame at view width vw, starting at (sx, sy)
+    function panAt(f, tau, sx, sy, vw) {
+        const tau0 = 600;                                   // ease into the pan over ~10 min
+        const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
+        const vh = vw * f.aspect;
+        const mx = (f.sX0 + f.sX1) / 2, my = (f.sY0 + f.sY1) / 2;
+        const ax = Math.max(1, (f.sX1 - f.sX0 - vw) / 2), ay = Math.max(1, (f.sY1 - f.sY0 - vh) / 2);
+        const speed = root.configuration.PanSpeed * vw / f.cw;   // image px per second
+        const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
+        const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
+        return finish(f, mx + ax * Math.sin(wx * u + Math.asin(clamp((sx - mx) / ax, -1, 1))),
+                      my + ay * Math.sin(wy * u + Math.asin(clamp((sy - my) / ay, -1, 1))), vw, false);
+    }
+    // the default timeline, t seconds after login / unlock / a new pick
+    function viewAt(t) {
+        const f = frame();
+        const [fX, fY] = image.focus;
+        if (t >= f.T)
+            return panAt(f, t - f.T, fX, fY, f.v1);
+        const p = Math.max(0, t / f.T);
+        const vw = f.v0 * Math.pow(f.v1 / f.v0, p);
+        const ox = clamp(fX, f.sX0 + f.v0 / 2, f.sX1 - f.v0 / 2);
+        const oy = clamp(fY, f.sY0 + f.v0 * f.aspect / 2, f.sY1 - f.v0 * f.aspect / 2);
+        // the focus point's position on screen moves linearly to the centre while the scale shrinks
+        return finish(f, fX - (1 - p) * (fX - ox) / f.v0 * vw, fY - (1 - p) * (fY - oy) / f.v0 * vw, vw, true);
     }
 
+    // After the mouse lets go, carry on from where it left the view: still zooming in (at the
+    // normal rate, towards the point at the centre of the main screen) until the end zoom, then
+    // the tour; or, if it left the view at or past the end zoom, the tour straight away.
+    function makeResume(m) {
+        const f = frame();
+        const r = { imageId: m.imageId, startMs: Date.now(), cx: m.cx, cy: m.cy, vw: m.vw };
+        if (m.vw <= f.v1 * (1 + 1e-6) || f.v0 <= f.v1) {
+            r.mode = "pan";
+            return r;
+        }
+        r.mode = "zoom";
+        r.Tr = f.T * Math.log(m.vw / f.v1) / Math.log(f.v0 / f.v1);   // time left at the normal rate
+        r.ccx = mainCx; r.ccy = mainCy;                              // keep this canvas point fixed...
+        r.px = m.cx + (mainCx - f.cw / 2) * m.vw / f.cw;             // ...on this image point
+        r.py = m.cy + (mainCy - f.cw * f.aspect / 2) * m.vw / f.cw;
+        const e = resumeZoom(f, r, r.Tr);
+        r.ex = e.cx; r.ey = e.cy;
+        return r;
+    }
+    function resumeZoom(f, r, tau) {
+        const vw = r.vw * Math.pow(f.v1 / r.vw, clamp(tau / r.Tr, 0, 1));
+        return finish(f, r.px - (r.ccx - f.cw / 2) * vw / f.cw, r.py - (r.ccy - f.cw * f.aspect / 2) * vw / f.cw,
+                      vw, true);
+    }
+    function resumeView(r, now) {
+        const f = frame(), tau = Math.max(0, (now - r.startMs) / 1000);
+        if (r.mode === "pan")
+            return panAt(f, tau, r.cx, r.cy, r.vw);
+        if (tau < r.Tr)
+            return resumeZoom(f, r, tau);
+        return panAt(f, tau - r.Tr, r.ex, r.ey, f.v1);
+    }
+
+
     // ---- manual zoom / pan (mouse on the empty desktop) ----------------------------------------------
-    readonly property int blendMs: 4000
-    function smoothStep(x) { return x * x * (3 - 2 * x); }
     function liveView() {
-        const t = elapsedSec(), v = viewAt(t), m = Shared.getManual();
-        if (!m || m.imageId !== image.id)
-            return v;
-        const now = Date.now();
-        if (m.until > 0 && now >= m.until + blendMs) {
+        const now = Date.now(), m = Shared.getManual();
+        if (m && m.imageId === image.id) {
+            if (m.until === 0 || now < m.until)
+                return { cx: m.cx, cy: m.cy, vw: m.vw, vh: m.vw * canvas.height / canvas.width,
+                         zooming: false, manual: true };
+            Shared.setResume(makeResume(m));     // first screen to notice hands over for all of them
             Shared.setManual(null);
-            return v;
         }
-        const aspect = canvas.height / canvas.width;
-        let cx = m.cx, cy = m.cy, vw = m.vw;
-        if (m.until > 0 && now > m.until) {   // glide back to the timeline
-            const s = smoothStep((now - m.until) / blendMs);
-            cx += (v.cx - cx) * s;
-            cy += (v.cy - cy) * s;
-            vw = Math.exp(Math.log(vw) + (Math.log(v.vw) - Math.log(vw)) * s);
-        }
-        return { cx: cx, cy: cy, vw: vw, vh: vw * aspect, zooming: false, manual: true };
+        const r = Shared.getResume();
+        if (r && r.imageId === image.id)
+            return resumeView(r, now);
+        return viewAt(elapsedSec());
     }
     // canvas px of a point in some item on this screen
     function canvasPoint(item, x, y) {
@@ -411,7 +454,7 @@ WallpaperItem {
         const m = Shared.getManual();
         manualLive = !!m;
         if (m && m.until > 0) {
-            manualEnd.interval = Math.max(100, m.until + blendMs - Date.now() + 200);
+            manualEnd.interval = Math.max(50, m.until - Date.now() + 30);
             manualEnd.restart();
         }
         tick();
@@ -483,8 +526,7 @@ WallpaperItem {
         const oY0 = Math.min(a[1], b[1]), oY1 = Math.max(a[1], b[1]);
 
         const imgPerPhys = 1 / (k * Screen.devicePixelRatio);
-        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel,
-                            v.manual ? image.topLevel : maxLevel);   // a mouse zoom may go to full resolution
+        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
         setLevel(level);
         const L = layers[front], ts = 256 * Math.pow(2, image.topLevel - level);
         L.sync(Math.floor(oX0 / ts), Math.floor(oX1 / ts), Math.floor(oY0 / ts), Math.floor(oY1 / ts));

@@ -33,8 +33,8 @@
       <default>true</default>
     </entry>
     <entry name="ManualHoldSeconds" type="Int">
-      <label>After zooming or dragging on the desktop, seconds without input before gliding back to the tour (0 = until unlock)</label>
-      <default>60</default>
+      <label>After zooming or dragging on the desktop, seconds without input before the zoom / tour carries on from there (0 = until unlock)</label>
+      <default>5</default>
     </entry>
     <entry name="ZoomHours" type="Double">
       <label>Hours from fully zoomed out to fully zoomed in</label>
@@ -49,7 +49,7 @@
       <default>3</default>
     </entry>
     <entry name="PanDownloadHours" type="Double">
-      <label>How many hours of the pan to download ahead (tiles reached later stream from NASA)</label>
+      <label>Hours of the tour whose tiles download first; the rest of the image follows</label>
       <default>24</default>
     </entry>
     <entry name="BlurRadius" type="Int">

@@ -9,6 +9,12 @@ var listeners = [];
 function getManual() { return manual; }
 function setManual(m) { manual = m; }
 
+// Where the timeline carries on from after the mouse let go (see main.qml makeResume); null = the
+// default timeline.
+var resume = null;
+function getResume() { return resume; }
+function setResume(r) { resume = r; }
+
 function notify() {
     for (let i = 0; i < listeners.length; i++) {
         try { listeners[i](); } catch (e) { console.warn("roman.galactic:", e); }

@@ -26,13 +26,12 @@ Click a thumbnail, then Apply. Every screen switches and the zoom restarts. If t
 downloaded yet, `contents/code/get_image.py` starts fetching it in the background (log in
 `tiles/<id>/fetch.log`), and tiles stream from NASA until they're on disk.
 
-**What gets downloaded:** only what this screen layout will show. The downloader replays the zoom and
-pan for the connected screens and fetches each tile in the order it's first needed: the small fallback
-level, then the zoom level by level, then the pan for `PanDownloadHours` (24 h) in the order the path
-reaches it. Never-shown levels, the black border and the parts of mid levels the zoom skips are not
-fetched; anything the pan reaches later streams from NASA. It re-plans when the screen layout changes.
-`get_image.py TILE_ROOT ID --screens '[[x,y,w,h,dpr],...]' --plan-only --prune` shows what a layout
-needs and how much already on disk is unused (drop `--plan-only` to delete it).
+**What gets downloaded:** the whole image, every level including full resolution, since the mouse can
+zoom and pan anywhere. The order follows the timeline for the connected screens: the small fallback
+level, then the zoom level by level, then the tour for `PanDownloadHours` (24 h) in the order the path
+reaches it, then everything else (coarse levels first, middle outwards). Tiles not on disk yet stream
+from NASA. It re-orders when the screen layout changes.
+`get_image.py TILE_ROOT ID --screens '[[x,y,w,h,dpr],...]' --plan-only` prints the summary.
 
 **Zoom length:** set "Zoom in over" on the settings page (30 min to a week, in half hours). It's copied
 to every screen; the current position along the zoom jumps to match the new length.
@@ -48,9 +47,10 @@ screen is unlocked" to keep the zoom running across locks). The lock screen show
 
 **Mouse on the empty desktop:** scrolling (wheel or touchpad) zooms around the pointer, a touchpad pinch
 zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
-All screens move together, down to full resolution (tiles stream from NASA if not downloaded). After
-"return to the tour after" (60 s) without input the view glides back to the zoom/tour; 0 holds it until
-the next unlock. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
+All screens move together, down to full resolution. A few seconds after the last input ("carry on
+after", 5 s; 0 = hold until the next unlock) it carries on from where you left it: if you're at or past
+the end zoom it tours from there, otherwise it keeps zooming in at the normal rate towards whatever is
+at the centre of the main screen, then tours. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
 
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
