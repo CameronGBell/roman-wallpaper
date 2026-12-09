@@ -13,6 +13,8 @@ ColumnLayout {
     property string cfg_ImageIdDefault
     property real cfg_StartedAt
     property real cfg_StartedAtDefault
+    property real cfg_ZoomHours
+    property real cfg_ZoomHoursDefault
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -20,8 +22,42 @@ ColumnLayout {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         text: "NASA Roman Space Telescope first images. The picture spans all screens, zooms in "
-            + "slowly over 10 hours, then tours the image. A new pick downloads in the background "
+            + "slowly, then tours the image. A new pick downloads in the background "
             + "and streams from NASA until it's on disk."
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "Zoom in over:" }
+        QQC2.SpinBox {
+            id: zoomBox
+            // half-hour steps: the box counts half hours, the setting is in hours
+            from: 1            // 30 min
+            to: 2 * 7 * 24     // a week
+            stepSize: 1
+            editable: true
+            value: Math.round(page.cfg_ZoomHours * 2)
+            onValueModified: page.cfg_ZoomHours = value / 2
+            textFromValue: (v, locale) => {
+                const h = Math.floor(v / 2), m = v % 2 ? "30" : "00";
+                return h + ":" + m + " h";
+            }
+            valueFromText: (text, locale) => {   // "2:30" = 2 h 30 min, "2.5" = 2.5 h
+                const m = String(text).trim().match(/^(\d+)(?:([:.,])(\d*))?/);
+                if (!m) return value;
+                let h = parseInt(m[1]);
+                if (m[3]) h += m[2] === ":" ? parseInt(m[3]) / 60 : parseFloat("0." + m[3]);
+                return Math.max(from, Math.min(to, Math.round(h * 2)));
+            }
+            validator: RegularExpressionValidator { regularExpression: /\s*\d{1,3}([:.,]\d{0,2})?\s*(h)?\s*/ }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            opacity: 0.7
+            wrapMode: Text.WordWrap
+            text: "from the whole image to full detail, from login or a new pick (the tour follows). "
+                + "Applies to every screen."
+        }
     }
 
     GridView {

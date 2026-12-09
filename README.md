@@ -10,6 +10,7 @@ Carina Nebula Complex, Abell 3128 and Fornax A. Credits in [SOURCES.md](SOURCES.
 ```sh
 ./install.sh --apply        # copy the plugin into Plasma and set it on every desktop
 ./install.sh --link         # development: symlink ./plugin instead (what this machine uses)
+./install.sh --lockscreen   # also use it as the lock screen wallpaper (combine with the above)
 ./uninstall.sh [--purge]    # restore the previous wallpapers, remove the plugin (--purge: and the tiles)
 scripts/package.sh          # build dist/roman.galactic-VERSION.plasmoid to give to someone else
 ```
@@ -32,6 +33,17 @@ reaches it. Never-shown levels, the black border and the parts of mid levels the
 fetched; anything the pan reaches later streams from NASA. It re-plans when the screen layout changes.
 `get_image.py TILE_ROOT ID --screens '[[x,y,w,h,dpr],...]' --plan-only --prune` shows what a layout
 needs and how much already on disk is unused (drop `--plan-only` to delete it).
+
+**Zoom length:** set "Zoom in over" on the settings page (30 min to a week, in half hours). It's copied
+to every screen; the current position along the zoom jumps to match the new length.
+
+**Lock screen:** with `--lockscreen` the lock screen runs the same plugin. Each desktop copies the image,
+its clock (login time) and the timeline settings into `kscreenlockerrc`, so the lock screen spans the
+screens and shows the same moment. It only reads tiles already on disk. Test without locking:
+`/usr/lib/kscreenlocker_greet --testing`.
+
+**After unlock:** locking pauses the desktop (black under the lock screen); unlocking replays the
+launch reveal. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
@@ -68,4 +80,4 @@ serves the newest request first and otherwise fills the screen bottom-up.
 
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
-ImageId, ZoomHours, EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ImageId, ZoomHours (also on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.

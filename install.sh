@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # Install or upgrade the Roman wallpaper plugin (roman.galactic) for the current user.
-# Usage: ./install.sh [--link] [--apply]
+# Usage: ./install.sh [--link] [--apply] [--lockscreen]
 #   --link   symlink ~/.local/share/plasma/wallpapers/roman.galactic to ./plugin instead of copying it
 #            (for development: edits show up after `systemctl --user restart plasma-plasmashell`)
 #   --apply  also make it the wallpaper on every desktop (undo with ./uninstall.sh or by picking another)
+#   --lockscreen  also make it the lock screen wallpaper, spanning the screens like the desktop and showing
+#            the same moment of the zoom (undo: ./uninstall.sh, or System Settings > Screen Locking)
 # Needs Plasma 6, python3, flock (util-linux). Tiles download to ~/.local/share/roman-wallpaper/tiles.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ID=roman.galactic
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/wallpapers/$ID"
-LINK=0; APPLY=0
+LINK=0; APPLY=0; LOCK=0
 for a in "$@"; do
     case "$a" in
         --link) LINK=1 ;;
         --apply) APPLY=1 ;;
-        -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+        --lockscreen) LOCK=1 ;;
+        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
         *) echo "unknown option $a" >&2; exit 2 ;;
     esac
 done
@@ -51,6 +54,14 @@ if [ "$APPLY" = 1 ]; then
     "$QDBUS" org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
         "desktops().forEach(d => { d.wallpaperPlugin = '$ID'; d.reloadConfig(); });" >/dev/null
     echo "Applied to every desktop. Previous wallpapers saved in $STATE"
+fi
+if [ "$LOCK" = 1 ]; then
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}/roman-wallpaper/previous-lockscreen-plugin"
+    mkdir -p "$(dirname "$STATE")"
+    [ -e "$STATE" ] || kreadconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin --default org.kde.image > "$STATE"
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin "$ID"
+    echo "Lock screen wallpaper set (previous: $(cat "$STATE")). The desktop copies its image and clock to it;"
+    echo "try it safely with: /usr/lib/kscreenlocker_greet --testing"
 fi
 cat <<MSG
 Installed. Pick it in: right-click the desktop > Configure Desktop and Wallpaper > Wallpaper type >

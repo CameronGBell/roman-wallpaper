@@ -9,6 +9,10 @@
     zoom over ZoomHours, ending centred on the image's focus point, then pan slowly on a
     Lissajous path that tours the whole image.
 
+    The same plugin can be the lock screen wallpaper: there it reads the desktop's clock and settings
+    (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
+    pauses the view and unlocking replays the launch reveal.
+
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
     the tiles this screen layout will show, in the order the timeline shows them.
@@ -19,7 +23,6 @@ import QtQuick.Window
 import QtQuick.Effects
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
-import org.kde.taskmanager as TaskManager
 import "catalog.js" as Catalog
 
 WallpaperItem {
@@ -61,8 +64,13 @@ WallpaperItem {
         return [x, y];
     }
 
+    // kscreenlocker_greet runs this plugin when it's the lock screen wallpaper
+    readonly property bool isGreeter: Qt.application.name === "kscreenlocker_greet"
+    property bool ready: false    // set once startup is done, so setting changes made later propagate
+
     // ---- clock -----------------------------------------------------------------------------
-    property real loginMs: Date.now()
+    property real loginMs: isGreeter && root.configuration.SessionStartMs > 0 ? root.configuration.SessionStartMs
+                                                                             : Date.now()
     function elapsedSec() {
         const start = Math.max(loginMs, root.configuration.StartedAt || 0);
         return (Date.now() - start) / 1000 + root.configuration.TimeOffsetHours * 3600;
@@ -77,6 +85,14 @@ WallpaperItem {
                 if (secs > 0 && secs * 1000 <= Date.now())
                     root.loginMs = secs * 1000;
                 root.tick();
+                lockSync.restart();
+            } else if (source === root.lockWatchCmd) {
+                disconnectSource(source);
+                const out = String(data["stdout"]);
+                if (out.indexOf("unlocked") >= 0) root.unlocked();
+                else if (out.indexOf("locked") >= 0) root.lockedNow();
+                lockWatchRearm.restart();
+                return;
             }
             disconnectSource(source);
         }
@@ -90,6 +106,8 @@ WallpaperItem {
     // show, earliest first. It exits at once if that exact plan already finished; flock keeps it to
     // one copy per image however many screens ask.
     function startDownload() {
+        if (isGreeter)
+            return;
         const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
         const dir = tileRootPath + "/" + image.id;
         const ss = Qt.application.screens, scr = [];
@@ -105,15 +123,77 @@ WallpaperItem {
     }
     Timer { id: replanDownload; interval: 5000; onTriggered: root.startDownload() }
 
-    // A pick made in one screen's settings is copied to every desktop, so the span stays one image.
-    function propagateSelection() {
-        const id = root.configuration.ImageId, t = root.configuration.StartedAt || Date.now();
-        const js = "desktops().forEach(d => { if (d.wallpaperPlugin !== 'roman.galactic') return; "
-                 + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; "
-                 + "if (d.readConfig('ImageId') !== '" + id + "') { d.writeConfig('ImageId', '" + id + "'); "
-                 + "d.writeConfig('StartedAt', " + t + "); d.reloadConfig(); } });";
+    // A setting changed in one screen's settings (the image, the zoom length) is copied to every
+    // desktop, so the span stays one picture on one timeline.
+    function propagate(keys) {
+        if (isGreeter)
+            return;
+        const v = {};
+        for (const k of keys)
+            v[k] = k === "StartedAt" ? (root.configuration.StartedAt || Date.now()) : root.configuration[k];
+        const js = "const v = " + JSON.stringify(v) + "; desktops().forEach(d => { "
+                 + "if (d.wallpaperPlugin !== 'roman.galactic') return; "
+                 + "d.currentConfigGroup = ['Wallpaper', 'roman.galactic', 'General']; let ch = false; "
+                 + "for (const k in v) if (String(d.readConfig(k)) !== String(v[k])) { d.writeConfig(k, v[k]); ch = true; } "
+                 + "if (ch) d.reloadConfig(); });";
         shell.run("$(command -v qdbus6 || command -v qdbus) org.kde.plasmashell /PlasmaShell "
                   + "org.kde.PlasmaShell.evaluateScript " + q(js));
+    }
+    readonly property real zoomHours: root.configuration.ZoomHours
+    onZoomHoursChanged: {
+        if (!ready)
+            return;
+        propagate(["ZoomHours"]);
+        replanDownload.restart();
+        lockSync.restart();
+        tick();
+    }
+
+    // ---- lock screen ----------------------------------------------------------------------------------
+    // Copy what the timeline depends on into the lock screen's settings for this plugin, so that if it
+    // is the lock screen wallpaper it shows the same image at the same moment. Harmless otherwise.
+    property string lastLockSync: ""
+    function syncLockScreen() {
+        if (isGreeter)
+            return;
+        const c = root.configuration;
+        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", loginMs],
+                   ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
+                   ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
+                   ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs]];
+        const key = JSON.stringify(v);
+        if (key === lastLockSync)
+            return;
+        lastLockSync = key;
+        shell.run(v.map(kv => "kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper "
+                              + "--group roman.galactic --group General --key " + kv[0] + " " + q(kv[1])).join(" && "));
+    }
+    Timer { id: lockSync; interval: 3000; onTriggered: root.syncLockScreen() }
+
+    // Watch org.freedesktop.ScreenSaver.ActiveChanged: the command prints "locked" or "unlocked" at the
+    // next change and exits (or gives up after 6 h); it's re-armed each time. Locking pauses the view
+    // with the screen black; unlocking replays the launch reveal.
+    readonly property string lockWatchCmd: "bash -c " + q(
+        "exec 3< <(exec timeout 6h dbus-monitor --session "
+        + "\"type='signal',interface='org.freedesktop.ScreenSaver',member='ActiveChanged'\"); p=$!; "
+        + "while read -r l <&3; do case $l in *'boolean true'*) echo locked; break;; "
+        + "*'boolean false'*) echo unlocked; break;; esac; done; kill $p 2>/dev/null")
+        + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
+    Timer { id: lockWatchRearm; interval: 500; onTriggered: if (!root.isGreeter) shell.run(root.lockWatchCmd) }
+
+    property bool locked: false
+    function lockedNow() {
+        locked = true;
+        baseShown = false;
+        layerA.clear(); layerB.clear();
+        layerA.level = -1; layerB.level = -1;
+    }
+    function unlocked() {
+        if (!locked)
+            lockedNow();   // missed the lock signal: start from black anyway
+        locked = false;
+        startReveal();
+        tick();
     }
 
     property string shownId: ""
@@ -130,7 +210,8 @@ WallpaperItem {
         startReveal();
         startDownload();
         if (!first)
-            propagateSelection();
+            propagate(["ImageId", "StartedAt"]);
+        lockSync.restart();
         tick();
     }
 
@@ -257,7 +338,7 @@ WallpaperItem {
     property bool zooming: true
 
     function tick() {
-        if (canvas.width <= 0 || width <= 0 || shownId === "")
+        if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
         const v = viewAt(elapsedSec());
         zooming = v.zooming;
@@ -316,41 +397,13 @@ WallpaperItem {
         onTriggered: root.tick()
     }
 
-    // ---- focused-window blur ---------------------------------------------------------------------------
-    TaskManager.VirtualDesktopInfo { id: vdi }
-    TaskManager.ActivityInfo { id: ai }
-    TaskManager.TasksModel {
-        id: tasks
-        groupMode: TaskManager.TasksModel.GroupDisabled
-        screenGeometry: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
-        virtualDesktop: vdi.currentDesktop
-        activity: ai.currentActivity
-        filterByScreen: true
-        filterByVirtualDesktop: true
-        filterByActivity: true
-        filterMinimized: true
+    // ---- focused-window blur (not on the lock screen) -----------------------------------------------
+    Loader {
+        id: focusBlur
+        active: !root.isGreeter
+        source: "FocusBlur.qml"
     }
-    // Recount from scratch on every change (an incremental counter drifted and got stuck blurred).
-    property int activeHere: 0
-    function recountActive() {
-        let n = 0;
-        for (let i = 0; i < taskRepeater.count; i++) {
-            const it = taskRepeater.itemAt(i);
-            if (it && it.isActive) n++;
-        }
-        activeHere = n;
-    }
-    Repeater {
-        id: taskRepeater
-        model: tasks
-        onItemAdded: Qt.callLater(root.recountActive)
-        onItemRemoved: Qt.callLater(root.recountActive)
-        delegate: Item {
-            required property var model
-            readonly property bool isActive: model.IsActive === true
-            onIsActiveChanged: Qt.callLater(root.recountActive)
-        }
-    }
+    readonly property int activeHere: focusBlur.item ? focusBlur.item.activeHere : 0
     property real blurAmount: activeHere > 0 && blurRadius > 0 ? 1 : 0
     Behavior on blurAmount { NumberAnimation { duration: root.configuration.BlurAnimationMs; easing.type: Easing.InOutQuad } }
 
@@ -424,7 +477,11 @@ WallpaperItem {
     Component.onCompleted: {
         root.loading = true;
         updateCanvas();
-        shell.run(loginCmd);
+        if (!isGreeter || !(root.configuration.SessionStartMs > 0))
+            shell.run(loginCmd);
         imageSwitched();
+        if (!isGreeter)
+            shell.run(lockWatchCmd);
+        ready = true;
     }
 }

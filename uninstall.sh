@@ -19,6 +19,14 @@ desktops().forEach(d => {
     d.reloadConfig();
 });" >/dev/null && echo "Desktops switched back."
 fi
+LOCKSTATE="${XDG_STATE_HOME:-$HOME/.local/state}/roman-wallpaper/previous-lockscreen-plugin"
+if [ "$(kreadconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin)" = "$ID" ]; then
+    prevlock="$(cat "$LOCKSTATE" 2>/dev/null || echo org.kde.image)"
+    [ "$prevlock" = "$ID" ] && prevlock=org.kde.image
+    kwriteconfig6 --file kscreenlockerrc --group Greeter --key WallpaperPlugin "$prevlock"
+    echo "Lock screen back on $prevlock."
+fi
+rm -f "$LOCKSTATE"
 if [ -L "$DEST" ]; then rm "$DEST"
 elif [ -e "$DEST" ]; then kpackagetool6 --type Plasma/Wallpaper --remove "$ID"; fi
 rm -f "$STATE"
