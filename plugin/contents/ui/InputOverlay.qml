@@ -4,6 +4,7 @@
 //   touchpad scroll        zoom (same as the wheel)
 //   touchpad pinch         zoom
 //   left drag on empty     pan (Shift/Ctrl drag still draws the folder view's selection rectangle)
+//   Space                  freeze this screen's picture until Space again (others carry on)
 // Everything else (right/middle click, presses on icons, modified presses) passes through to the
 // desktop. A plain left click clears the icon selection, and press-and-hold still enters edit mode.
 // A MouseArea is used rather than pointer handlers: handlers are offered every press under the
@@ -20,7 +21,7 @@ MouseArea {
     property var folderLoader: null   // gives the grid (to leave icons alone) and the selection model
     readonly property var gridView: folderLoader && folderLoader.view && folderLoader.view.view
                                     ? folderLoader.view.view : null
-    readonly property bool live: !!wallpaper && !wallpaper.locked
+    readonly property bool live: !!wallpaper && !wallpaper.locked && !wallpaper.frozenView
 
     acceptedButtons: Qt.LeftButton
     hoverEnabled: false
@@ -84,6 +85,15 @@ MouseArea {
         const c = wallpaper.canvasPoint(ov, wheel.x, wheel.y);
         wallpaper.zoomAt(c.x, c.y, Math.pow(1.2, steps));
         wheel.accepted = true;
+    }
+
+    // A window shortcut: each screen's desktop is its own window, so it freezes just that screen.
+    // Text fields (a widget's, an icon being renamed) take Space first, as typing.
+    Shortcut {
+        sequence: "Space"
+        context: Qt.WindowShortcut
+        enabled: !!ov.wallpaper && !ov.wallpaper.locked
+        onActivated: ov.wallpaper.toggleFreeze()
     }
 
     Item {

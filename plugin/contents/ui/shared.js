@@ -59,3 +59,17 @@ function activeSec(from) { return (Date.now() - from - pausedSince(from)) / 1000
 var spin = { a0: 0, since: null };
 function getSpin() { return spin; }
 function setSpin(a0, since) { spin = { a0: a0, since: since }; }
+
+// ---- the span the shared view is expressed in: {key, rect} (see main.qml updateCanvas) ----
+var canvas = null;
+function getCanvas() { return canvas; }
+function setCanvas(c) { canvas = c; }
+
+// ---- ResumeWhereLeft: the view when the screen locked {imageId, cx, cy, vw, angle}, taken on unlock ----
+var held = null;
+function getHeld() { return held; }
+function setHeld(h) { held = h; }
+// the saved view is restored once per Plasma start, by the first screen to load
+var restored = false;
+function getRestored() { return restored; }
+function setRestored(v) { restored = v; }

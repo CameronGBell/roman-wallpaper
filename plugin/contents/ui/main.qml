@@ -159,7 +159,8 @@ WallpaperItem {
     // one screen's settings is copied to the others.
     readonly property var sharedKeys: ["IdleMode", "SpinDegreesPerMinute", "IdleFps", "PauseWhenFullscreen",
                                        "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
-                                       "EndImagePxPerPhysicalPx"]
+                                       "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower",
+                                       "LowBatteryPercent", "SpinStartZoom"]
     readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
     onSharedValuesChanged: if (ready) { propagate(sharedKeys); replanDownload.restart(); }
     onSpinModeChanged: {
@@ -211,8 +212,54 @@ WallpaperItem {
         + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
     Timer { id: lockWatchRearm; interval: 500; onTriggered: if (!root.isGreeter) shell.run(root.lockWatchCmd) }
 
+    // ResumeWhereLeft across logins and Plasma restarts: the view is saved every minute (and on lock)
+    // as its centre, its scale (image px per logical px, so a different span keeps the zoom) and the
+    // spin angle; the first screen to load restores it.
+    function saveView() {
+        if (isGreeter || !root.configuration.ResumeWhereLeft || shownId === "" || canvas.width <= 0)
+            return;
+        const h = Shared.getHeld(), v = h || liveView();
+        const s = JSON.stringify({ imageId: image.id, cx: Math.round(v.cx), cy: Math.round(v.cy),
+                                   s: v.vw / canvas.width, a: +(h ? h.angle : spinAngleNow()).toFixed(3),
+                                   spin: spinMode });
+        if (s !== root.configuration.LastView) {
+            root.configuration.LastView = s;
+            if (typeof root.configuration.writeConfig === "function")
+                root.configuration.writeConfig();    // to disk now, not at Plasma's next save
+        }
+    }
+    Timer {
+        interval: 60000; repeat: true
+        running: !root.isGreeter && !root.locked && !root.paused
+        onTriggered: root.saveView()
+    }
+    function restoreLastView() {
+        if (isGreeter || Shared.getRestored())
+            return;
+        Shared.setRestored(true);
+        if (!root.configuration.ResumeWhereLeft)
+            return;
+        let s = null;
+        try { s = JSON.parse(root.configuration.LastView || "null"); } catch (e) { s = null; }
+        if (!s || s.imageId !== image.id || !!s.spin !== spinMode || !(s.s > 0))
+            return;
+        const [vMin, vMax] = zoomLimits();
+        Shared.setManual(null);
+        Shared.setResume(makeResume({ imageId: s.imageId, cx: s.cx, cy: s.cy, vw: clamp(s.s * canvas.width, vMin, vMax) }));
+        if (spinMode) Shared.setSpin(s.a || 0, Date.now());
+        console.log("roman.galactic: carrying on from the saved view");
+    }
+
     property bool locked: false
     function lockedNow() {
+        // ResumeWhereLeft: the first screen to see the lock records the view and stops the spin's clock
+        if (!locked && root.configuration.ResumeWhereLeft && !Shared.getHeld() && shownId !== "") {
+            const v = liveView();
+            Shared.setHeld({ imageId: image.id, cx: v.cx, cy: v.cy, vw: v.vw, angle: spinAngleNow() });
+            Shared.setManual(null);
+            if (spinMode) Shared.setSpin(spinAngleNow(), null);
+            saveView();
+        }
         locked = true;
         baseShown = false;
         layerA.clear(); layerB.clear();
@@ -222,7 +269,18 @@ WallpaperItem {
         if (!locked)
             lockedNow();   // missed the lock signal: start from black anyway
         locked = false;
-        if (root.configuration.ResetZoomOnUnlock) {
+        if (root.configuration.ResumeWhereLeft) {
+            const h = Shared.getHeld();          // the first screen to unlock hands it over for all
+            if (h) {
+                Shared.setHeld(null);
+                if (h.imageId === image.id) {
+                    Shared.setManual(null);
+                    Shared.setResume(makeResume({ imageId: h.imageId, cx: h.cx, cy: h.cy, vw: h.vw }));
+                    if (spinMode) Shared.setSpin(h.angle, Date.now());
+                }
+                Shared.notify();
+            }
+        } else if (root.configuration.ResetZoomOnUnlock) {
             resetMs = Date.now();   // the zoom starts over from the whole image
             Shared.setManual(null);
             Shared.setResume(null);
@@ -338,15 +396,30 @@ WallpaperItem {
         id: screenCheck
         interval: 200
         onTriggered: {
-            if (root.screensKey() === root.screenKey)
+            const sc = Shared.getCanvas();
+            if (root.screensKey() === root.screenKey && sc && sc.key === root.screenKey)
                 return;
-            root.updateCanvas();
+            root.updateCanvas(true);
             root.tick();
             replanDownload.restart();
         }
     }
-    function updateCanvas() {
-        screenKey = screensKey();
+    // The view as it would be over span b, keeping its scale and every point of the desktop showing
+    // the same part of the image as over span a (so a screen added beside the others just extends
+    // the picture). This holds in spin mode too: the turn is about the image centre, which stays put.
+    function moveView(v, a, b) {
+        const k0 = a.width / v.vw;
+        const ox = v.cx - v.vw / 2 + (b.x - a.x) / k0, oy = v.cy - v.vh / 2 + (b.y - a.y) / k0;
+        const vw = b.width / k0, vh = b.height / k0;
+        return { cx: ox + vw / 2, cy: oy + vh / 2, vw: vw, vh: vh, zooming: v.zooming };
+    }
+    // carry: when the span changed since the shared view was last expressed in it, carry the view
+    // over (moveView) instead of recomputing it for the new span, which made everything jump. The
+    // first screen to see the change does it for all of them; only what would show the image's
+    // border moves (the view is clamped), and a span too wide for the zoom zooms out.
+    function updateCanvas(carry) {
+        const key = screensKey();
+        screenKey = key;
         const ss = Qt.application.screens;
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, d = 1;
         for (let i = 0; i < ss.length; i++) {
@@ -356,7 +429,21 @@ WallpaperItem {
             d = Math.max(d, s.devicePixelRatio);
         }
         if (ss.length === 0) { x0 = 0; y0 = 0; x1 = width; y1 = height; }
-        canvas = Qt.rect(x0, y0, x1 - x0, y1 - y0);
+        const rect = Qt.rect(x0, y0, x1 - x0, y1 - y0);
+        const prev = Shared.getCanvas();
+        let carried = null;
+        if (carry && prev && prev.key !== key && shownId !== "" && !isGreeter
+                && prev.rect.width > 0 && rect.width > 0) {
+            canvas = prev.rect;               // the shared view is still in the old span's terms
+            carried = moveView(liveView(), prev.rect, rect);
+        }
+        if (frozenView && frozenView.rect.width > 0 && rect.width > 0
+                && (frozenView.rect.x !== rect.x || frozenView.rect.width !== rect.width
+                    || frozenView.rect.y !== rect.y || frozenView.rect.height !== rect.height))
+            frozenView = { v: moveView(frozenView.v, frozenView.rect, rect), a: frozenView.a, rect: rect };
+        canvas = rect;
+        if (carry && !isGreeter)
+            Shared.setCanvas({ key: key, rect: rect });
         maxDpr = d;
         let best = -1;
         for (let i = 0; i < ss.length; i++) {
@@ -367,6 +454,16 @@ WallpaperItem {
         waveCx = canvas.width / 2;
         waveCy = canvas.height / 2;
         waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
+        if (carried) {
+            const [vMin, vMax] = zoomLimits();
+            const vw = clamp(carried.vw, vMin, vMax), m = Shared.getManual();
+            if (m && m.imageId === image.id && (m.until === 0 || Date.now() < m.until))
+                Shared.setManual(Object.assign({}, m, { cx: carried.cx, cy: carried.cy, vw: vw }));
+            else
+                Shared.setResume(makeResume({ imageId: image.id, cx: carried.cx, cy: carried.cy, vw: vw }));
+            console.log("roman.galactic: screens changed; the picture carries on over the new span");
+            Shared.notify();
+        }
     }
     Connections {
         target: Qt.application
@@ -503,8 +600,9 @@ WallpaperItem {
         if (r && r.imageId === image.id)
             return r.mode === "spin" ? spinClamp(r.cx, r.cy, r.vw) : resumeView(r);
         if (spinMode) {
+            // start zoomed in past the widest border-free view, so the turn isn't pinned to the image's edge
             const g = spinGeom();
-            return spinClamp(g.Cx, g.Cy, g.vMax);
+            return spinClamp(g.Cx, g.Cy, g.vMax / Math.max(1, root.configuration.SpinStartZoom));
         }
         return viewAt(elapsedSec());
     }
@@ -562,16 +660,55 @@ WallpaperItem {
     function votePause() {
         if (isGreeter) return;
         const v = root.configuration.PauseWhenFullscreen && fullscreenHere > 0;
-        if (Shared.setVote(Screen.name || String(Screen.virtualX), v)) {
+        let changed = Shared.setVote(Screen.name || String(Screen.virtualX), v);
+        changed = Shared.setVote("lowpower", lowPower) || changed;   // the same on every screen
+        if (changed) {
             shell.run("pkill -" + (Shared.isPaused() ? "STOP" : "CONT") + " -f 'contents/code/get_image.py'");
-            console.log("roman.galactic:", Shared.isPaused() ? "paused for a fullscreen window" : "resumed");
+            console.log("roman.galactic:", Shared.isPaused() ? (lowPower ? "paused: battery low or power saver on"
+                                                                         : "paused for a fullscreen window")
+                                                             : "resumed");
             Shared.notify();
+        }
+    }
+
+    // ---- static on low power: battery below LowBatteryPercent or the power-saver profile ----------
+    P5Support.DataSource {
+        id: power
+        engine: "powermanagement"
+        connectedSources: root.isGreeter ? [] : ["Battery", "Power Profiles"]
+    }
+    readonly property bool lowPower: {
+        if (isGreeter || !root.configuration.PauseOnLowPower)
+            return false;
+        const b = power.data["Battery"], p = power.data["Power Profiles"];
+        const saver = !!p && p["Current Profile"] === "power-saver";
+        // "Has Cumulative": a battery that powers the machine (a wireless mouse's counts as "Has Battery",
+        // at 0 %, on a desktop)
+        const low = !!b && b["Has Cumulative"] === true && Number(b["Percent"]) < root.configuration.LowBatteryPercent;
+        return saver || low;
+    }
+    onLowPowerChanged: votePause()
+
+    // ---- Space on the empty desktop freezes this screen alone, until Space again ----------------------
+    property var frozenView: null     // {v: view, a: spin angle, rect: the canvas it was taken in}
+    function toggleFreeze() {
+        if (frozenView) {
+            frozenView = null;
+            freezeNote.show("Moving");
+            tick();
+        } else {
+            frozenView = { v: liveView(), a: spinAngleNow(), rect: canvas };
+            freezeNote.show("Frozen: Space to move again");
         }
     }
     property bool paused: false
 
     property bool manualLive: false
     function onSharedChanged() {
+        // another screen saw the layout change first and carried the view over: catch up at once
+        const sc = Shared.getCanvas();
+        if (sc && sc.key !== screenKey && sc.key === screensKey())
+            updateCanvas(false);
         paused = Shared.isPaused();
         const m = Shared.getManual();
         manualLive = !!m;
@@ -636,9 +773,9 @@ WallpaperItem {
         if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
         lastTickMs = Date.now();
-        const v = liveView();
+        const v = frozenView ? frozenView.v : liveView();
         zooming = v.zooming;
-        spinAngle = spinAngleNow();
+        spinAngle = frozenView ? frozenView.a : spinAngleNow();
         k = canvas.width / v.vw;
         const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
         viewOx = v.cx - v.vw / 2;
@@ -702,7 +839,7 @@ WallpaperItem {
                                  : blurAmount > 0.5 ? 1000
                                  : Math.round(1000 / Math.max(1, root.configuration.IdleFps))
     FrameAnimation {
-        running: !root.locked && !root.paused && root.shownId !== ""
+        running: !root.locked && !root.paused && !root.frozenView && root.shownId !== ""
         onTriggered: if (Date.now() - root.lastTickMs >= root.frameMs - 4) root.tick()
     }
 
@@ -788,16 +925,37 @@ WallpaperItem {
         visible: root.blurAmount > 0.001
     }
 
+    // brief note when Space freezes or unfreezes this screen
+    Rectangle {
+        id: freezeNote
+        function show(t) { noteText.text = t; noteAnim.restart(); }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height * 0.12
+        width: noteText.implicitWidth + 40; height: noteText.implicitHeight + 20
+        radius: height / 2
+        color: Qt.rgba(0, 0, 0, 0.55)
+        opacity: 0
+        Text { id: noteText; anchors.centerIn: parent; color: "white"; font.pixelSize: 20 }
+        SequentialAnimation {
+            id: noteAnim
+            NumberAnimation { target: freezeNote; property: "opacity"; to: 1; duration: 150 }
+            PauseAnimation { duration: 1400 }
+            NumberAnimation { target: freezeNote; property: "opacity"; to: 0; duration: 600 }
+        }
+    }
+
     onWidthChanged: tick()
     onHeightChanged: tick()
     Component.onCompleted: {
         root.loading = true;
-        updateCanvas();
+        updateCanvas(false);
         if (Shared.getSpin().since === null && !Shared.getManual())
             Shared.setSpin(0, Date.now());              // spin mode turns from load
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))
             shell.run(loginCmd);
+        restoreLastView();
         imageSwitched();
+        screenCheck.restart();     // records the span in Shared, or carries the view over to it
         if (!isGreeter) {
             shell.run(lockWatchCmd);
             Shared.listen(onSharedChanged);

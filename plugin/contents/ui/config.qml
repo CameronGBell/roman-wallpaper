@@ -27,6 +27,14 @@ ColumnLayout {
     property int cfg_IdleFpsDefault
     property bool cfg_PauseWhenFullscreen
     property bool cfg_PauseWhenFullscreenDefault
+    property bool cfg_ResumeWhereLeft
+    property bool cfg_ResumeWhereLeftDefault
+    property bool cfg_PauseOnLowPower
+    property bool cfg_PauseOnLowPowerDefault
+    property int cfg_LowBatteryPercent
+    property int cfg_LowBatteryPercentDefault
+    property real cfg_SpinStartZoom
+    property real cfg_SpinStartZoomDefault
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -57,6 +65,27 @@ ColumnLayout {
             onValueModified: page.cfg_SpinDegreesPerMinute = value / 10
             textFromValue: (v, locale) => (v / 10).toFixed(1) + "°/min"
             valueFromText: (text, locale) => Math.round((parseFloat(text) || 0.1) * 10)
+        }
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        visible: page.cfg_IdleMode === 1
+        QQC2.Label { text: "Start zoomed in:" }
+        QQC2.SpinBox {
+            id: startZoomBox
+            from: 10; to: 80; stepSize: 1          // tenths
+            editable: true
+            value: Math.round(page.cfg_SpinStartZoom * 10)
+            onValueModified: page.cfg_SpinStartZoom = value / 10
+            textFromValue: (v, locale) => (v / 10).toFixed(1) + "×"
+            valueFromText: (text, locale) => Math.round((parseFloat(text) || 1) * 10)
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            opacity: 0.7
+            wrapMode: Text.WordWrap
+            text: "past the widest view that turns without showing the image's edge (1.0× = widest)."
         }
     }
 
@@ -113,11 +142,47 @@ ColumnLayout {
         onToggled: page.cfg_PauseWhenFullscreen = checked
     }
 
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.CheckBox {
+            id: lowPowerBox
+            text: "Hold still when the battery is below"
+            checked: page.cfg_PauseOnLowPower
+            onToggled: page.cfg_PauseOnLowPower = checked
+        }
+        QQC2.SpinBox {
+            id: lowBatteryBox
+            enabled: page.cfg_PauseOnLowPower
+            from: 1; to: 100; stepSize: 5
+            editable: true
+            value: page.cfg_LowBatteryPercent
+            onValueModified: page.cfg_LowBatteryPercent = value
+            textFromValue: (v, locale) => v + " %"
+            valueFromText: (text, locale) => parseInt(text) || 20
+        }
+        QQC2.Label { text: "or power saver is on (downloads pause too)" }
+    }
+
+    QQC2.CheckBox {
+        id: resumeBox
+        text: "Carry on from where it was: after unlocking, logging in or restarting Plasma"
+        checked: page.cfg_ResumeWhereLeft
+        onToggled: page.cfg_ResumeWhereLeft = checked
+    }
+
     QQC2.CheckBox {
         id: resetBox
+        enabled: !page.cfg_ResumeWhereLeft
         text: "Start the zoom over each time the screen is unlocked"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
+    }
+
+    QQC2.Label {
+        Layout.fillWidth: true
+        opacity: 0.7
+        wrapMode: Text.WordWrap
+        text: "Press Space on the empty desktop to freeze that screen's picture; Space again lets it move."
     }
 
     RowLayout {

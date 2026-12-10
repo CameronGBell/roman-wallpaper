@@ -32,6 +32,26 @@
       <label>Start the zoom over from the whole image each time the screen is unlocked</label>
       <default>true</default>
     </entry>
+    <entry name="ResumeWhereLeft" type="Bool">
+      <label>Carry on from the view you left: after unlocking, and after logging in or restarting Plasma (overrides ResetZoomOnUnlock)</label>
+      <default>true</default>
+    </entry>
+    <entry name="LastView" type="String">
+      <label>Internal: the last view, saved every minute for ResumeWhereLeft (JSON)</label>
+      <default></default>
+    </entry>
+    <entry name="PauseOnLowPower" type="Bool">
+      <label>Freeze the animation and pause downloads when the battery is low or the power-saver profile is on</label>
+      <default>true</default>
+    </entry>
+    <entry name="LowBatteryPercent" type="Int">
+      <label>Battery percentage below which the picture freezes (PauseOnLowPower)</label>
+      <default>20</default>
+    </entry>
+    <entry name="SpinStartZoom" type="Double">
+      <label>Spin mode: how far past the widest border-free view it starts zoomed in (1 = widest)</label>
+      <default>1.5</default>
+    </entry>
     <entry name="IdleMode" type="Int">
       <label>What the picture does on its own: 0 = zoom in, then tour; 1 = spin about the image centre</label>
       <default>0</default>

@@ -53,6 +53,15 @@ screens and shows the same moment. It only reads tiles already on disk. Test wit
 launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
 screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
+**Carry on where it was** (on by default, "Carry on from where it was"): unlocking carries on from the
+view you locked at (the spin holds its angle while locked), and so do logging in and restarting Plasma:
+the view (centre, scale, spin angle) is saved every minute in `LastView`. Untick it to get the
+"Start the zoom over each time the screen is unlocked" behaviour back.
+
+**Screens coming and going:** a screen added (or woken from DPMS) extends the picture: every other
+screen keeps showing exactly what it showed, at the same scale. The view only moves or zooms out as far
+as it must to keep the image's border off the new span.
+
 **Mouse on the empty desktop:** scrolling (wheel or touchpad) zooms around the pointer, a touchpad pinch
 zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
 All screens move together, down to full resolution. A few seconds after the last input ("carry on
@@ -70,6 +79,17 @@ about the image centre from your view.
 display rate while you scroll or drag; once a second while a focused window blurs the screen. Measured on
 this machine (RTX 3090, three screens, idle GPU clock 210 MHz): 30 fps ≈ 10% of one CPU core, +6 W GPU;
 15 fps ≈ +2 W; paused ≈ 2% CPU, nothing on the GPU. VRAM ≈ 0.6 GB of tiles.
+
+**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a note says so) while
+the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
+on a frozen screen.
+
+**Low power:** with the battery below `LowBatteryPercent` (20%) or the power-saver profile on, every screen
+holds still and the download pauses, like the fullscreen pause ("Hold still when the battery is
+below ..."). A wireless mouse's battery doesn't count.
+
+**Spin start zoom:** spin mode starts `SpinStartZoom` (1.5x) past the widest view that can turn without
+showing the image's edge, so there's room to move rather than being pinned at that limit.
 
 **Games:** while any fullscreen window is open (games, fullscreen video) every screen freezes and the
 background download is suspended; both carry on where they stopped (`PauseWhenFullscreen`).
