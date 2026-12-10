@@ -665,8 +665,11 @@ WallpaperItem {
         const imgPerPhys = 1 / (k * Screen.devicePixelRatio);
         const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
         setLevel(level);
-        const L = layers[front], ts = 256 * Math.pow(2, image.topLevel - level);
-        L.sync(Math.floor(oX0 / ts), Math.floor(oX1 / ts), Math.floor(oY0 / ts), Math.floor(oY1 / ts));
+        const L = layers[front], ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
+        // spinning brings new tiles in at the corners all the time: keep one ring ready around the view
+        const pad = g ? 1 : 0;
+        L.sync(Math.floor(oX0 / ts) - pad, Math.floor(oX1 / ts) + pad,
+               Math.floor(oY0 / ts) - pad, Math.floor(oY1 / ts) + pad);
     }
 
     // two detail layers: the new level fades in on top, the old one is dropped once it's loaded

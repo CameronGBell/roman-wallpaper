@@ -31,12 +31,17 @@ Item {
     property string rangeKey: ""
 
     // ---- load queue ----
+    // In-flight tiles are tracked by key, not counted: a tile can sit in `pending` twice (it left the
+    // range while waiting and came back, which spinning does all the time), and a counter then went up
+    // twice but down once, so it never reached 0 and nothing else ever loaded (big blurry patches of
+    // the base layer wherever the view turned to next). The watchdog frees a batch that hangs anyway.
     property var queued: ({})      // "c_r" -> tile item still waiting or loading
     property var pending: []       // [prio, key], sorted descending so pop() gives the next tile
     property bool pendingDirty: false
-    property int inFlight: 0
-    property int gen: 0            // bumped by clear(), so tiles of an old batch don't touch the counters
+    property var flying: ({})      // "c_r" -> tile item of the current batch, until it has loaded
+    property int gen: 0            // bumped by clear(), so tiles of an old batch don't touch the queue
 
+    function flyingCount() { return Object.keys(flying).length; }
     function enqueue(t) {
         const key = t.c + "_" + t.r;
         queued[key] = t;
@@ -49,25 +54,37 @@ Item {
             pending.sort((a, b) => b[0] - a[0]);
             pendingDirty = false;
         }
-        if (inFlight > 0)
+        if (flyingCount() > 0)
             return;
-        const batch = [];
+        const batch = [], seen = {};
         while (batch.length < maxInFlight && pending.length > 0) {
-            const t = queued[pending.pop()[1]];
-            if (t && !t.loading && !t.go)
+            const key = pending.pop()[1], t = queued[key];
+            if (t && !seen[key] && !t.loading && !t.go) {
+                seen[key] = true;
                 batch.push(t);
+            }
         }
-        inFlight = batch.length;
+        for (const t of batch)
+            flying[t.c + "_" + t.r] = t;
+        if (batch.length > 0)
+            watchdog.restart();
+        // the farthest first: Qt's loader serves the newest request first
         for (let i = batch.length - 1; i >= 0; i--) {
             batch[i].loading = true;
             batch[i].go = true;
         }
     }
     function finished(t) {
-        if (t.loading && t.gen === gen) {
-            t.loading = false;
-            if (--inFlight === 0)
+        if (t.gen !== gen)
+            return;
+        t.loading = false;
+        const key = t.c + "_" + t.r;
+        if (flying[key] === t) {
+            delete flying[key];
+            if (flyingCount() === 0) {
+                watchdog.stop();
                 Qt.callLater(pump);
+            }
         }
     }
     function forget(t) {
@@ -78,12 +95,18 @@ Item {
             delete queued[key];
         finished(t);
     }
+    Timer {
+        id: watchdog
+        interval: 15000      // a batch still not in after this long no longer holds up the rest
+        onTriggered: { tl.flying = {}; tl.pump(); }
+    }
 
     function clear() {
         gen++;
         queued = {};
         pending = [];
-        inFlight = 0;
+        flying = {};
+        watchdog.stop();
         tiles.clear();
         readyCount = 0;
         rangeKey = "";
