@@ -80,7 +80,7 @@ display rate while you scroll or drag; once a second while a focused window blur
 this machine (RTX 3090, three screens, idle GPU clock 210 MHz): 30 fps ≈ 10% of one CPU core, +6 W GPU;
 15 fps ≈ +2 W; paused ≈ 2% CPU, nothing on the GPU. VRAM ≈ 0.6 GB of tiles.
 
-**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a note says so) while
+**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
 the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
 on a frozen screen.
 

@@ -694,11 +694,11 @@ WallpaperItem {
     function toggleFreeze() {
         if (frozenView) {
             frozenView = null;
-            freezeNote.show("Moving");
+            freezeNote.hide();
             tick();
         } else {
             frozenView = { v: liveView(), a: spinAngleNow(), rect: canvas };
-            freezeNote.show("Frozen: Space to move again");
+            freezeNote.show("Frozen");
         }
     }
     property bool paused: false
@@ -925,10 +925,11 @@ WallpaperItem {
         visible: root.blurAmount > 0.001
     }
 
-    // brief note when Space freezes or unfreezes this screen
+    // brief "Frozen" note when Space freezes this screen (nothing when it moves again)
     Rectangle {
         id: freezeNote
         function show(t) { noteText.text = t; noteAnim.restart(); }
+        function hide() { noteAnim.stop(); opacity = 0; }
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.12
         width: noteText.implicitWidth + 40; height: noteText.implicitHeight + 20
