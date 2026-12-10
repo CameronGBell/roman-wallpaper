@@ -308,7 +308,45 @@ WallpaperItem {
     property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
     property real waveCy: height / 2
     property real waveReach: 1
+    // The canvas must follow every screen's position, size and scale, not just screens coming and
+    // going: a screen that comes back (login, DPMS, a monitor waking up) is often added first and put
+    // in place a moment later, and a canvas measured in between made the view too wide for the real
+    // span, so the image's black border showed on the outer screens. Each screen's geometry signals
+    // and screensChanged restart screenCheck, which re-measures once the burst has settled.
+    property string screenKey: ""
+    function screensKey() {
+        const ss = Qt.application.screens;
+        let s = "";
+        for (let i = 0; i < ss.length; i++)
+            s += ss[i].virtualX + "," + ss[i].virtualY + "," + ss[i].width + "," + ss[i].height + ","
+               + ss[i].devicePixelRatio + ";";
+        return s;
+    }
+    Instantiator {
+        model: Qt.application.screens
+        delegate: Connections {
+            required property var modelData
+            target: modelData
+            function onVirtualXChanged() { screenCheck.restart(); }
+            function onVirtualYChanged() { screenCheck.restart(); }
+            function onWidthChanged() { screenCheck.restart(); }
+            function onHeightChanged() { screenCheck.restart(); }
+            function onDevicePixelRatioChanged() { screenCheck.restart(); }
+        }
+    }
+    Timer {
+        id: screenCheck
+        interval: 200
+        onTriggered: {
+            if (root.screensKey() === root.screenKey)
+                return;
+            root.updateCanvas();
+            root.tick();
+            replanDownload.restart();
+        }
+    }
     function updateCanvas() {
+        screenKey = screensKey();
         const ss = Qt.application.screens;
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, d = 1;
         for (let i = 0; i < ss.length; i++) {
@@ -332,34 +370,40 @@ WallpaperItem {
     }
     Connections {
         target: Qt.application
-        function onScreensChanged() { root.updateCanvas(); root.tick(); replanDownload.restart(); }
+        function onScreensChanged() { screenCheck.restart(); }
     }
 
     // ---- the shared view at time t -------------------------------------------------------------------
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
+    // What is drawn reaches `margin` px past the outer screen edges (the blur reads it), so every
+    // limit keeps that larger rectangle inside the safe frame. Per unit of view width it is ex wide
+    // and ey tall (the view itself is 1 x aspect).
+    function padded() {
+        const cw = Math.max(1, canvas.width);
+        return { ex: (cw + 2 * margin) / cw, ey: (canvas.height + 2 * margin) / cw };
+    }
     // constants of the timeline for the current image, screens and settings
     function frame() {
         const cfg = root.configuration;
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const cw = canvas.width, aspect = canvas.height / canvas.width;
-        const v0 = Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
-        return { sX0: sX0, sY0: sY0, sX1: sX1, sY1: sY1, cw: cw, aspect: aspect, v0: v0,
+        const cw = canvas.width, aspect = canvas.height / canvas.width, p = padded();
+        const v0 = Math.min((sX1 - sX0) / p.ex, (sY1 - sY0) / p.ey);
+        return { sX0: sX0, sY0: sY0, sX1: sX1, sY1: sY1, cw: cw, aspect: aspect, ex: p.ex, ey: p.ey, v0: v0,
                  v1: Math.min(v0, cw * cfg.EndImagePxPerPhysicalPx * maxDpr),
                  T: Math.max(1, cfg.ZoomHours * 3600) };
     }
     function finish(f, cx, cy, vw, zooming) {
-        const vh = vw * f.aspect;
-        return { cx: clamp(cx, f.sX0 + vw / 2, f.sX1 - vw / 2), cy: clamp(cy, f.sY0 + vh / 2, f.sY1 - vh / 2),
-                 vw: vw, vh: vh, zooming: zooming };
+        return { cx: clamp(cx, f.sX0 + vw * f.ex / 2, f.sX1 - vw * f.ex / 2),
+                 cy: clamp(cy, f.sY0 + vw * f.ey / 2, f.sY1 - vw * f.ey / 2),
+                 vw: vw, vh: vw * f.aspect, zooming: zooming };
     }
     // the tour: a Lissajous path over the safe frame at view width vw, starting at (sx, sy)
     function panAt(f, tau, sx, sy, vw) {
         const tau0 = 600;                                   // ease into the pan over ~10 min
         const u = tau - tau0 * (1 - Math.exp(-tau / tau0));
-        const vh = vw * f.aspect;
         const mx = (f.sX0 + f.sX1) / 2, my = (f.sY0 + f.sY1) / 2;
-        const ax = Math.max(1, (f.sX1 - f.sX0 - vw) / 2), ay = Math.max(1, (f.sY1 - f.sY0 - vh) / 2);
+        const ax = Math.max(1, (f.sX1 - f.sX0 - vw * f.ex) / 2), ay = Math.max(1, (f.sY1 - f.sY0 - vw * f.ey) / 2);
         const speed = root.configuration.PanSpeed * vw / f.cw;   // image px per second
         const wx = Math.PI * speed / (2 * Math.SQRT2 * ax);
         const wy = Math.PI * speed / (2 * Math.SQRT2 * ay) * 1.1180339887; // irrational ratio: covers everything over time
@@ -374,8 +418,8 @@ WallpaperItem {
             return panAt(f, t - f.T, fX, fY, f.v1);
         const p = Math.max(0, t / f.T);
         const vw = f.v0 * Math.pow(f.v1 / f.v0, p);
-        const ox = clamp(fX, f.sX0 + f.v0 / 2, f.sX1 - f.v0 / 2);
-        const oy = clamp(fY, f.sY0 + f.v0 * f.aspect / 2, f.sY1 - f.v0 * f.aspect / 2);
+        const ox = clamp(fX, f.sX0 + f.v0 * f.ex / 2, f.sX1 - f.v0 * f.ex / 2);
+        const oy = clamp(fY, f.sY0 + f.v0 * f.ey / 2, f.sY1 - f.v0 * f.ey / 2);
         // the focus point's position on screen moves linearly to the centre while the scale shrinks
         return finish(f, fX - (1 - p) * (fX - ox) / f.v0 * vw, fY - (1 - p) * (fY - oy) / f.v0 * vw, vw, true);
     }
@@ -423,11 +467,11 @@ WallpaperItem {
     readonly property bool spinMode: root.configuration.IdleMode === 1
     function spinGeom() {
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const aspect = canvas.height / canvas.width;
+        const aspect = canvas.height / canvas.width, p = padded();
         const rin = Math.min(sX1 - sX0, sY1 - sY0) / 2;      // circle inside the safe frame
-        const diag = Math.sqrt(1 + aspect * aspect) / 2;      // half-diagonal per unit of view width
+        const diag = Math.hypot(p.ex, p.ey) / 2;              // drawn half-diagonal per unit of view width
         return { Cx: (sX0 + sX1) / 2, Cy: (sY0 + sY1) / 2, rin: rin, diag: diag, aspect: aspect,
-                 vMax: 2 * rin / Math.sqrt(1 + aspect * aspect) };
+                 vMax: rin / diag };
     }
     // keep the view, at every angle, inside the circle inscribed in the safe frame (no black border)
     function spinClamp(cx, cy, vw) {
@@ -473,17 +517,14 @@ WallpaperItem {
     // view width limits: the whole safe frame .. 1 image px per physical px
     function zoomLimits() {
         const [sX0, sY0, sX1, sY1] = image.safe;
-        const aspect = canvas.height / canvas.width;
-        const vMax = spinMode ? spinGeom().vMax : Math.min(sX1 - sX0, (sY1 - sY0) / aspect);
+        const p = padded();
+        const vMax = spinMode ? spinGeom().vMax : Math.min((sX1 - sX0) / p.ex, (sY1 - sY0) / p.ey);
         return [Math.min(vMax, canvas.width * maxDpr), vMax];
     }
     function setManual(cx, cy, vw) {
-        const [sX0, sY0, sX1, sY1] = image.safe;
-        const aspect = canvas.height / canvas.width;
         const [vMin, vMax] = zoomLimits();
         vw = clamp(vw, vMin, vMax);
-        const vh = vw * aspect;
-        let c = { cx: clamp(cx, sX0 + vw / 2, sX1 - vw / 2), cy: clamp(cy, sY0 + vh / 2, sY1 - vh / 2), vw: vw };
+        let c = finish(frame(), cx, cy, vw, false);
         if (spinMode) {
             c = spinClamp(cx, cy, vw);
             const sp = Shared.getSpin();
