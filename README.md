@@ -31,6 +31,7 @@ zoom and pan anywhere. The order follows the timeline for the connected screens:
 level, then the zoom level by level, then the tour for `PanDownloadHours` (24 h) in the order the path
 reaches it, then everything else (coarse levels first, middle outwards). Tiles not on disk yet stream
 from NASA. It re-orders when the screen layout changes.
+In spin mode the order follows one full turn instead: each tile as it first turns into view.
 Only the selected image downloads: picking another stops the others' downloads, which carry on
 from where they stopped when their image is picked again.
 `get_image.py TILE_ROOT ID --screens '[[x,y,w,h,dpr],...]' --plan-only` prints the summary.
@@ -38,7 +39,12 @@ from where they stopped when their image is picked again.
 **Zoom length:** set "Zoom in over" on the settings page (30 min to a week, in half hours). It's copied
 to every screen; the current position along the zoom jumps to match the new length.
 
-**Lock screen:** with `--lockscreen` the lock screen runs the same plugin. Each desktop copies the image,
+**Lock screen (this machine):** a still of Orion, `~/.local/share/wallpapers/roman-orion.jpg`, made with
+`.venv/bin/python scripts/render_still.py IMAGE_ID LEVEL OUT.jpg` (one level, cropped to the safe frame)
+and set as the plain image lock screen wallpaper. The previous settings are in
+`~/.config/kscreenlockerrc.before-roman-orion`.
+
+**Lock screen (live, optional):** with `--lockscreen` the lock screen runs the same plugin. Each desktop copies the image,
 its clock (login time) and the timeline settings into `kscreenlockerrc`, so the lock screen spans the
 screens and shows the same moment. It only reads tiles already on disk. Test without locking:
 `/usr/lib/kscreenlocker_greet --testing`.

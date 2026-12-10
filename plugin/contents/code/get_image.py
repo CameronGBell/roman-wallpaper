@@ -7,7 +7,8 @@ the given screen layout (the same maths as main.qml's viewAt() and tick()):
 
   1. the small base level (the fallback layer),
   2. the zoom, level by level as each one comes into use,
-  3. the tour, in the order the path reaches each part of the image, up to --pan-hours,
+  3. the tour, in the order the path reaches each part of the image, up to --pan-hours
+     (or, with --idle-mode spin, one full turn, in the order each part turns into view),
   4. everything else, coarse levels first, each from the middle outwards.
 
 Run by the wallpaper plugin (detached, one copy per image via flock), or by hand:
@@ -139,6 +140,53 @@ class Timeline:
         return out
 
 
+    def spin_tiles(self, angle_deg):
+        """Like screen_tiles, for spin mode: the widest view that stays inside the circle inscribed in
+        the safe frame, centred on it, turned by angle_deg about the image centre (main.qml spinGeom)."""
+        sX0, sY0, sX1, sY1 = self.e["safe"]
+        cnx, cny, cw, ch = self.canvas
+        aspect = ch / cw
+        rin = min(sX1 - sX0, sY1 - sY0) / 2
+        vw = 2 * rin / math.sqrt(1 + aspect * aspect)
+        k = cw / vw
+        vox, voy = (sX0 + sX1) / 2 - vw / 2, (sY0 + sY1) / 2 - vw * aspect / 2
+        a = -math.radians(angle_deg)
+        ca, sa = math.cos(a), math.sin(a)
+        px, py = cw / 2, ch / 2                     # the image centre sits at the canvas centre
+        m, ts0 = self.margin, self.e.get("tileSize", 256)
+        out = []
+        for x, y, w, h, dpr in self.screens:
+            sx, sy = x - cnx, y - cny
+            xs, ys = [], []
+            for qx, qy in ((sx - m, sy - m), (sx + w + m, sy - m), (sx - m, sy + h + m), (sx + w + m, sy + h + m)):
+                dx, dy = qx - px, qy - py
+                rx, ry = vox + (px + dx * ca - dy * sa) / k, voy + (py + dx * sa + dy * ca) / k
+                ox, oy = self.to_orig(rx, ry)
+                xs.append(ox); ys.append(oy)
+            level = int(clamp(self.top - math.floor(math.log2(max(1e-6, 1 / (k * dpr)))), self.base, self.top))
+            ts = ts0 * 2 ** (self.top - level)
+            cols, rows = grid(self.e, level)
+            out.append((level, max(0, math.floor(min(xs) / ts)), min(cols - 1, math.floor(max(xs) / ts)),
+                        max(0, math.floor(min(ys) / ts)), min(rows - 1, math.floor(max(ys) / ts))))
+        return out
+
+
+def plan_spin(tl, deg_per_min):
+    """{(level, c, r): first second it's needed} over one full turn of spin mode."""
+    need = {}
+    cols, rows = grid(tl.e, tl.base)
+    for r in range(rows):
+        for c in range(cols):
+            need[(tl.base, c, r)] = -1
+    for tenth in range(0, 3600):                    # every 0.1 degree of one turn
+        t = tenth / 10 / max(1e-6, deg_per_min) * 60
+        for level, c0, c1, r0, r1 in tl.spin_tiles(tenth / 10):
+            for r in range(r0, r1 + 1):
+                for c in range(c0, c1 + 1):
+                    need.setdefault((level, c, r), t)
+    return need
+
+
 def plan(tl, pan_hours):
     """{(level, c, r): first second it's needed}, base level at -1."""
     need = {}
@@ -218,6 +266,9 @@ def main():
     ap.add_argument("--pan-speed", type=float, default=3)
     ap.add_argument("--margin", type=float, default=48, help="blur margin, logical px (BlurRadius + 8)")
     ap.add_argument("--pan-hours", type=float, default=24, help="hours of the tour to put first in the order")
+    ap.add_argument("--idle-mode", choices=["zoom", "spin"], default="zoom",
+                    help="what the wallpaper does on its own: order the download for that")
+    ap.add_argument("--spin-speed", type=float, default=3, help="spin mode: degrees per minute")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--plan-only", action="store_true", help="print the order's summary, download nothing")
     ap.add_argument("--max-level", type=int, default=None, help=argparse.SUPPRESS)  # old plugin versions
@@ -229,7 +280,8 @@ def main():
     if not screens:
         screens = [[0, 0, 1920, 1080, 1]]
     key = hashlib.sha1(json.dumps([PLAN_VERSION, e["id"], e["safe"], e["focus"], screens, a.zoom_hours,
-                                   a.end_px, a.pan_speed, a.margin, a.pan_hours]).encode()).hexdigest()[:16]
+                                   a.end_px, a.pan_speed, a.margin, a.pan_hours, a.idle_mode,
+                                   a.spin_speed]).encode()).hexdigest()[:16]
     img_dir = os.path.join(a.root, e["id"])
     done_marker = os.path.join(img_dir, ".complete")
     if not a.plan_only and os.path.exists(done_marker) and open(done_marker).read().strip() == key:
@@ -237,7 +289,7 @@ def main():
 
     t0 = time.time()
     tl = Timeline(e, screens, a.zoom_hours, a.end_px, a.pan_speed, a.margin)
-    need = plan(tl, a.pan_hours)
+    need = plan_spin(tl, a.spin_speed) if a.idle_mode == "spin" else plan(tl, a.pan_hours)
     first = sorted(need, key=lambda k: (need[k], k))
     total = sum(grid(e, L)[0] * grid(e, L)[1] for L in range(0, tl.top + 1))
 

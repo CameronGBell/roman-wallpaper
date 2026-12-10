@@ -111,7 +111,8 @@ WallpaperItem {
     // The downloader replays the timeline for this screen layout and fetches only the tiles it will
     // show, earliest first. It exits at once if that exact plan already finished; flock keeps it to
     // one copy per image however many screens ask.
-    function startDownload() {
+    // restart: stop a running download first (its plan is out of date) and wait for its lock
+    function startDownload(restart) {
         if (isGreeter)
             return;
         const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
@@ -122,16 +123,19 @@ WallpaperItem {
         const cfg = root.configuration;
         // Only the selected image downloads: stop the others' downloaders. They pick up where they
         // left off (valid tiles are skipped) whenever their image is selected again.
-        shell.run("ps -eo pid,args | awk -v id=" + q(image.id) + " '$2 == \"python3\" && "
-                  + "/contents\\/code\\/get_image\\.py/ && index($0, id) == 0 { print $1 }' | xargs -r kill");
+        shell.run("ps -eo pid,args | awk -v id=" + q(image.id) + " -v all=" + (restart ? 1 : 0)
+                  + " '$2 == \"python3\" && /contents\\/code\\/get_image\\.py/ && (all || index($0, id) == 0) "
+                  + "{ print $1 }' | xargs -r kill");
         shell.run("d=" + q(dir) + "; mkdir -p \"$d\" && "
-                  + "setsid -f flock -n \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
+                  + "setsid -f flock " + (restart ? "-w 30" : "-n") + " \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
                   + q(image.id) + " --screens " + q(JSON.stringify(scr))
                   + " --zoom-hours " + cfg.ZoomHours + " --end-px " + cfg.EndImagePxPerPhysicalPx
                   + " --pan-speed " + cfg.PanSpeed + " --margin " + margin
-                  + " --pan-hours " + cfg.PanDownloadHours + " >> \"$d/fetch.log\" 2>&1");
+                  + " --pan-hours " + cfg.PanDownloadHours
+                  + " --idle-mode " + (spinMode ? "spin" : "zoom") + " --spin-speed " + cfg.SpinDegreesPerMinute
+                  + " >> \"$d/fetch.log\" 2>&1");
     }
-    Timer { id: replanDownload; interval: 5000; onTriggered: root.startDownload() }
+    Timer { id: replanDownload; interval: 5000; onTriggered: root.startDownload(true) }
 
     // A setting changed in one screen's settings (the image, the zoom length) is copied to every
     // desktop, so the span stays one picture on one timeline.
@@ -157,7 +161,7 @@ WallpaperItem {
                                        "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
                                        "EndImagePxPerPhysicalPx"]
     readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
-    onSharedValuesChanged: if (ready) propagate(sharedKeys)
+    onSharedValuesChanged: if (ready) { propagate(sharedKeys); replanDownload.restart(); }
     onSpinModeChanged: {
         Shared.setManual(null);
         Shared.setResume(null);
