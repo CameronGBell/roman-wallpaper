@@ -1,0 +1,24 @@
+# Built from the release tag v$pkgver. Use ../release.sh to bump it.
+# The repo is private: git needs access (`gh auth login && gh auth setup-git`).
+pkgname=roman-wallpaper
+pkgver=1.6
+pkgrel=1
+pkgdesc="Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens"
+arch=(any)
+url="https://github.com/CameronGBell/roman-wallpaper"
+license=(GPL-2.0-or-later)
+depends=(plasma-workspace kpackage kconfig qt6-tools python util-linux dbus procps-ng)
+makedepends=(git)
+install=roman-wallpaper.install
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=(SKIP)
+
+package() {
+  cd "$pkgname"
+  local share="$pkgdir/usr/share/roman-wallpaper"
+  install -d "$pkgdir/usr/share/plasma/wallpapers" "$pkgdir/usr/bin"
+  cp -r --no-preserve=ownership plugin "$pkgdir/usr/share/plasma/wallpapers/roman.galactic"
+  install -Dm755 -t "$share" install.sh uninstall.sh
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md SOURCES.md
+  ln -s /usr/share/roman-wallpaper/install.sh "$pkgdir/usr/bin/roman-wallpaper-setup"
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install or upgrade the Roman wallpaper plugin (roman.galactic) for the current user.
 # Usage: ./install.sh [--link] [--apply] [--lockscreen]
+# Installed with paru, this is `roman-wallpaper-setup` (no --link there).
 #   --link   symlink ~/.local/share/plasma/wallpapers/roman.galactic to ./plugin instead of copying it
 #            (for development: edits show up after `systemctl --user restart plasma-plasmashell`)
 #   --apply  also make it the wallpaper on every desktop (undo with ./uninstall.sh or by picking another)
@@ -8,7 +9,8 @@
 #            the same moment of the zoom (undo: ./uninstall.sh, or System Settings > Screen Locking)
 # Needs Plasma 6, python3, flock (util-linux). Tiles download to ~/.local/share/roman-wallpaper/tiles.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
+SYSTEM=/usr/share/plasma/wallpapers/roman.galactic   # where the Arch package puts the plugin
 ID=roman.galactic
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/plasma/wallpapers/$ID"
 LINK=0; APPLY=0; LOCK=0
@@ -17,7 +19,7 @@ for a in "$@"; do
         --link) LINK=1 ;;
         --apply) APPLY=1 ;;
         --lockscreen) LOCK=1 ;;
-        -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
         *) echo "unknown option $a" >&2; exit 2 ;;
     esac
 done
@@ -34,6 +36,11 @@ if [ "$LINK" = 1 ]; then
     fi
     ln -sfn "$HERE/plugin" "$DEST"
     echo "Linked $DEST -> $HERE/plugin"
+elif [ "$HERE" = /usr/share/roman-wallpaper ]; then
+    # Run from the Arch package: a per-user copy would hide the packaged plugin, so drop it.
+    if [ -L "$DEST" ]; then rm "$DEST"
+    elif [ -e "$DEST" ]; then kpackagetool6 --type Plasma/Wallpaper --remove "$ID"; fi
+    echo "Using the packaged plugin in $SYSTEM"
 else
     [ -L "$DEST" ] && { rm "$DEST"; echo "Replaced the development symlink with a copy."; }
     if [ -e "$DEST" ]; then

@@ -10,3 +10,7 @@ previous-wallpapers.json
 dist/
 login/.picture-id
 login/plugin/contents/images/
+packaging/*
+!packaging/PKGBUILD
+!packaging/.SRCINFO
+!packaging/*.install

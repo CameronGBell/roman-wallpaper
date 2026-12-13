@@ -1,0 +1,8 @@
+post_install() {
+  echo "Run 'roman-wallpaper-setup --apply' as your normal user to use it on every desktop,"
+  echo "or pick 'Roman Galactic Centre' in Configure Desktop and Wallpaper."
+}
+
+post_upgrade() {
+  echo "Log out and in (or restart plasmashell) to load the new version."
+}

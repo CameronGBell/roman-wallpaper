@@ -5,7 +5,37 @@ A KDE Plasma 6 wallpaper plugin (`roman.galactic`) for the six Deep Zoom images 
 Milky Way Core (10.5 gigapixels, shown rotated 90 deg), Orion Nebula, Large Magellanic Cloud Core,
 Carina Nebula Complex, Abell 3128 and Fornax A. Credits in [SOURCES.md](SOURCES.md).
 
-## Install
+## Install and update with paru (Arch)
+
+Add both repos to `~/.config/paru/paru.conf` (if that file is new, start it with
+`Include = /etc/paru.conf`, because it replaces the system one):
+
+```ini
+[plasma-theme]
+Url = https://github.com/CameronGBell/Plasma-Theme
+Path = packaging
+
+[roman-wallpaper]
+Url = https://github.com/CameronGBell/roman-wallpaper
+Path = packaging
+```
+
+The repos are private, so git needs access once per machine: `gh auth login && gh auth setup-git`. Then:
+
+```sh
+paru -Sya                  # fetch the repos
+paru -S roman-wallpaper
+roman-wallpaper-setup --apply    # use it on every desktop
+```
+
+After that a normal `paru` updates it whenever there's a new release. A copy or link in
+`~/.local/share/plasma/wallpapers` hides the packaged plugin; `roman-wallpaper-setup` removes it. The login
+screen (`login/install.sh`) isn't packaged.
+
+**Releasing:** commit to `main`, then `./release.sh VERSION`. It sets the version in `packaging/`, tags
+`vVERSION`, pushes and creates the GitHub release. Commits without a release don't reach paru.
+
+## Install from a clone
 
 ```sh
 ./install.sh --apply        # copy the plugin into Plasma and set it on every desktop
