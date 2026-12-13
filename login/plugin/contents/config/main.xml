@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="FocusX" type="Double">
+      <label>Where to centre the picture when it's wider than the screens (0 = left, 1 = right)</label>
+      <default>0.5</default>
+    </entry>
+    <entry name="FocusY" type="Double">
+      <label>Where to centre the picture when it's taller than the screens (0 = top, 1 = bottom)</label>
+      <default>0.6</default>
+    </entry>
+  </group>
+</kcfg>

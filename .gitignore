@@ -8,3 +8,5 @@ previews/
 __pycache__/
 previous-wallpapers.json
 dist/
+login/.picture-id
+login/plugin/contents/images/
