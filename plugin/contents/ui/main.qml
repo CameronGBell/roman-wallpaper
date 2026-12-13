@@ -23,7 +23,6 @@
 import QtCore
 import QtQuick
 import QtQuick.Window
-import QtQuick.Effects
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 import "catalog.js" as Catalog
@@ -51,8 +50,6 @@ WallpaperItem {
         || decodeURIComponent(StandardPaths.writableLocation(StandardPaths.GenericDataLocation).toString()
                               .replace(/^file:\/\//, "")) + "/roman-wallpaper/tiles"
     readonly property string tileRoot: "file://" + encodeURI(tileRootPath)
-    readonly property int blurRadius: root.configuration.BlurRadius
-    readonly property int margin: blurRadius + 8   // render past the edges so blur has no dark fringe
 
     // rotated-space point -> original-space point, and back
     function toOrig(x, y) {
@@ -99,6 +96,8 @@ WallpaperItem {
                 else if (out.indexOf("locked") >= 0) root.lockedNow();
                 lockWatchRearm.restart();
                 return;
+            } else if (source === root.vrCheckCmd) {
+                root.voteSteamVR(String(data["stdout"]).trim() === "1");
             }
             disconnectSource(source);
         }
@@ -130,7 +129,7 @@ WallpaperItem {
                   + "setsid -f flock " + (restart ? "-w 30" : "-n") + " \"$d/.lock\" python3 -I " + q(script) + " " + q(tileRootPath) + " "
                   + q(image.id) + " --screens " + q(JSON.stringify(scr))
                   + " --zoom-hours " + cfg.ZoomHours + " --end-px " + cfg.EndImagePxPerPhysicalPx
-                  + " --pan-speed " + cfg.PanSpeed + " --margin " + margin
+                  + " --pan-speed " + cfg.PanSpeed
                   + " --pan-hours " + cfg.PanDownloadHours
                   + " --idle-mode " + (spinMode ? "spin" : "zoom") + " --spin-speed " + cfg.SpinDegreesPerMinute
                   + " >> \"$d/fetch.log\" 2>&1");
@@ -159,7 +158,7 @@ WallpaperItem {
     // one screen's settings is copied to the others.
     readonly property var sharedKeys: ["IdleMode", "SpinDegreesPerMinute", "IdleFps", "PauseWhenFullscreen",
                                        "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
-                                       "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower",
+                                       "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower", "PauseWhenSteamVR",
                                        "LowBatteryPercent", "SpinStartZoom"]
     readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
     onSharedValuesChanged: if (ready) { propagate(sharedKeys); replanDownload.restart(); }
@@ -301,7 +300,7 @@ WallpaperItem {
         layerA.clear(); layerB.clear(); base.clear();
         layerA.level = -1; layerB.level = -1;
         base.level = baseLevel;
-        base.sync(0, 9999, 0, 9999);
+        base.syncAll();
         startReveal();
         startDownload();
         if (!first)
@@ -320,6 +319,13 @@ WallpaperItem {
         baseShown = false;
         revealDone.restart();
         baseCap.restart();
+    }
+    // The mouse moved the view before the wave was done: show everything now.
+    function endReveal() {
+        revealDone.stop();
+        revealing = false;
+        baseShown = true;
+        layerA.hurry(); layerB.hurry();
     }
     Timer {
         id: revealDone
@@ -354,14 +360,14 @@ WallpaperItem {
             return waveDist(level, c, r);
         const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
         const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        const sx = Screen.virtualX - canvas.x + width / 2, sy = Screen.virtualY - canvas.y + height / 2;
+        const sx = here.x - canvas.x + width / 2, sy = here.y - canvas.y + height / 2;
         return Math.hypot((p[0] - viewOx) * k - sx, (p[1] - viewOy) * k - sy);
     }
 
     // ---- canvas = bounding box of all screens ----------------------------------------------------
     property rect canvas: Qt.rect(0, 0, width, height)
     property real maxDpr: 1
-    property real mainCx: width / 2     // centre of the main screen (most physical pixels), canvas px
+    property real mainCx: width / 2     // centre of the main screen (see updateMain), canvas px
     property real mainCy: height / 2
     property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
     property real waveCy: height / 2
@@ -413,6 +419,46 @@ WallpaperItem {
         const vw = b.width / k0, vh = b.height / k0;
         return { cx: ox + vw / 2, cy: oy + vh / 2, vw: vw, vh: vh, zooming: v.zooming };
     }
+    // The main screen is KDE's (System Settings > Display): Plasma numbers the desktops in KDE's screen
+    // order, so it's the one on screen 0. The lock screen can't see that and takes the screen with
+    // the most physical pixels.
+    readonly property Item containmentItem: {
+        let p = root.parent;
+        while (p && !("wallpaper" in p && "plasmoid" in p)) p = p.parent;
+        return p;
+    }
+    // This desktop's monitor. Plasma's own geometry: Screen isn't reliable everywhere (inside
+    // FullscreenWatch's task model it gave the first monitor on every desktop).
+    readonly property rect here: {
+        const g = isGreeter ? null : containmentItem?.plasmoid?.screenGeometry;
+        return g && g.width > 0 ? Qt.rect(g.x, g.y, g.width, g.height)
+                                : Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height);
+    }
+    onHereChanged: tick()
+    readonly property bool onMainScreen: !isGreeter && containmentItem?.plasmoid?.screen === 0
+    readonly property string mainPos: onMainScreen ? here.x + "," + here.y : ""
+    onMainPosChanged: publishMain()
+    function publishMain() {
+        if (!onMainScreen) return;
+        Shared.setMainScreen({ x: here.x, y: here.y });
+        Shared.notify();
+    }
+    function updateMain() {
+        const ss = Qt.application.screens, m = Shared.getMainScreen();
+        let best = -1, cx = canvas.width / 2, cy = canvas.height / 2;
+        for (let i = 0; i < ss.length; i++) {
+            const s = ss[i];
+            const score = m && s.virtualX === m.x && s.virtualY === m.y ? Infinity
+                        : s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
+            if (score > best) {
+                best = score;
+                cx = s.virtualX - canvas.x + s.width / 2;
+                cy = s.virtualY - canvas.y + s.height / 2;
+            }
+        }
+        mainCx = cx;
+        mainCy = cy;
+    }
     // carry: when the span changed since the shared view was last expressed in it, carry the view
     // over (moveView) instead of recomputing it for the new span, which made everything jump. The
     // first screen to see the change does it for all of them; only what would show the image's
@@ -445,12 +491,7 @@ WallpaperItem {
         if (carry && !isGreeter)
             Shared.setCanvas({ key: key, rect: rect });
         maxDpr = d;
-        let best = -1;
-        for (let i = 0; i < ss.length; i++) {
-            const s = ss[i], px = s.width * s.height * s.devicePixelRatio * s.devicePixelRatio;
-            if (px > best) { best = px; mainCx = s.virtualX - x0 + s.width / 2; mainCy = s.virtualY - y0 + s.height / 2; }
-        }
-        if (ss.length === 0) { mainCx = canvas.width / 2; mainCy = canvas.height / 2; }
+        updateMain();
         waveCx = canvas.width / 2;
         waveCy = canvas.height / 2;
         waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
@@ -473,12 +514,9 @@ WallpaperItem {
     // ---- the shared view at time t -------------------------------------------------------------------
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-    // What is drawn reaches `margin` px past the outer screen edges (the blur reads it), so every
-    // limit keeps that larger rectangle inside the safe frame. Per unit of view width it is ex wide
-    // and ey tall (the view itself is 1 x aspect).
+    // Size of the view per unit of its width.
     function padded() {
-        const cw = Math.max(1, canvas.width);
-        return { ex: (cw + 2 * margin) / cw, ey: (canvas.height + 2 * margin) / cw };
+        return { ex: 1, ey: canvas.height / Math.max(1, canvas.width) };
     }
     // constants of the timeline for the current image, screens and settings
     function frame() {
@@ -610,7 +648,7 @@ WallpaperItem {
     // canvas px of a point in some item on this screen
     function canvasPoint(item, x, y) {
         const p = root.mapFromItem(item, x, y);
-        return Qt.point(p.x + Screen.virtualX - canvas.x, p.y + Screen.virtualY - canvas.y);
+        return Qt.point(p.x + here.x - canvas.x, p.y + here.y - canvas.y);
     }
     // view width limits: the whole safe frame .. 1 image px per physical px
     function zoomLimits() {
@@ -654,21 +692,40 @@ WallpaperItem {
         const v = liveView(), s = v.vw / canvas.width;
         setManual(v.cx - dx * s, v.cy - dy * s, v.vw);
     }
-    // ---- pause while a fullscreen window is open (games): every screen freezes, downloads stop ------
-    readonly property int fullscreenHere: focusBlur.item ? focusBlur.item.fullscreenHere : 0
+    // ---- pause while a fullscreen window is open on the main screen (games): every screen freezes,
+    // downloads stop. Fullscreen on a side screen (a video) pauses nothing. --------------------------
+    // Keyed per desktop, not per monitor: a desktop moves to another monitor when the main one changes.
+    readonly property string voteKey: "fullscreen-" + Math.random().toString(36).slice(2)
+    onOnMainScreenChanged: votePause()
+    readonly property int fullscreenHere: fullscreenWatch.item ? fullscreenWatch.item.fullscreenHere : 0
     onFullscreenHereChanged: votePause()
     function votePause() {
         if (isGreeter) return;
-        const v = root.configuration.PauseWhenFullscreen && fullscreenHere > 0;
-        let changed = Shared.setVote(Screen.name || String(Screen.virtualX), v);
+        const v = root.configuration.PauseWhenFullscreen && onMainScreen && fullscreenHere > 0;
+        let changed = Shared.setVote(voteKey, v);
         changed = Shared.setVote("lowpower", lowPower) || changed;   // the same on every screen
-        if (changed) {
-            shell.run("pkill -" + (Shared.isPaused() ? "STOP" : "CONT") + " -f 'contents/code/get_image.py'");
-            console.log("roman.galactic:", Shared.isPaused() ? (lowPower ? "paused: battery low or power saver on"
-                                                                         : "paused for a fullscreen window")
-                                                             : "resumed");
-            Shared.notify();
-        }
+        if (changed) pauseChanged();
+    }
+    function pauseChanged() {
+        shell.run("pkill -" + (Shared.isPaused() ? "STOP" : "CONT") + " -f 'contents/code/get_image.py'");
+        console.log("roman.galactic:", Shared.isPaused() ? (lowPower ? "paused: battery low or power saver on"
+                                                                     : Shared.votes["steamvr"] ? "paused: SteamVR is running"
+                                                                     : "paused for a fullscreen window on the main screen")
+                                                         : "resumed");
+        Shared.notify();
+    }
+
+    // ---- static while SteamVR runs: its GPU time and VRAM go to the headset ------------------------
+    // Only a fresh check sets this vote (not votePause), so screens can't vote with stale answers.
+    function voteSteamVR(running) {
+        if (Shared.setVote("steamvr", running && root.configuration.PauseWhenSteamVR)) pauseChanged();
+    }
+    readonly property string vrCheckCmd: "pgrep -x vrserver >/dev/null && echo 1 || echo 0"
+        + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
+    Timer {
+        interval: 5000; repeat: true; triggeredOnStart: true
+        running: !root.isGreeter
+        onTriggered: shell.run(root.vrCheckCmd)
     }
 
     // ---- static on low power: battery below LowBatteryPercent or the power-saver profile ----------
@@ -703,23 +760,32 @@ WallpaperItem {
     }
     property bool paused: false
 
-    property bool manualLive: false
     function onSharedChanged() {
         // another screen saw the layout change first and carried the view over: catch up at once
         const sc = Shared.getCanvas();
         if (sc && sc.key !== screenKey && sc.key === screensKey())
             updateCanvas(false);
+        updateMain();
         paused = Shared.isPaused();
         const m = Shared.getManual();
-        manualLive = !!m;
+        if (m && m !== lastManual) {
+            moving = true;
+            settle.restart();
+            if (revealing) endReveal();
+        }
+        lastManual = m;
         if (m && m.until > 0) {
             manualEnd.interval = Math.max(50, m.until - Date.now() + 30);
             manualEnd.restart();
         }
-        tick();
+        // A wheel sends many events per frame: the next frame draws them all at once.
+        if (!frameDriver.running) tick();
     }
-    Timer { id: manualEnd; onTriggered: { root.manualLive = false; root.tick(); } }
-    Component.onDestruction: Shared.unlisten(onSharedChanged)
+    Timer { id: manualEnd; onTriggered: root.tick() }
+    Component.onDestruction: {
+        Shared.unlisten(onSharedChanged);
+        if (Shared.setVote(voteKey, false)) pauseChanged();   // don't leave the others paused
+    }
 
     // Put InputOverlay into the desktop containment: inside the folder view's loader, so it sits
     // above the folder view and below the widgets. Retries until the desktop has loaded.
@@ -768,45 +834,42 @@ WallpaperItem {
     property real spinAngle: 0   // degrees, clockwise, about the image centre (spin mode)
     property real pivotX: 0      // the image centre in scene coords: the spin's origin
     property real pivotY: 0
-    property real lastTickMs: 0
     function tick() {
         if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
-        lastTickMs = Date.now();
         const v = frozenView ? frozenView.v : liveView();
         zooming = v.zooming;
         spinAngle = frozenView ? frozenView.a : spinAngleNow();
         k = canvas.width / v.vw;
-        const sx = Screen.virtualX - canvas.x, sy = Screen.virtualY - canvas.y;
+        const sx = here.x - canvas.x, sy = here.y - canvas.y;
         viewOx = v.cx - v.vw / 2;
         viewOy = v.cy - v.vh / 2;
-        worldX = -viewOx * k - sx + margin;
-        worldY = -viewOy * k - sy + margin;
+        worldX = -viewOx * k - sx;
+        worldY = -viewOy * k - sy;
         const g = spinMode ? spinGeom() : null;
         if (g) { pivotX = worldX + g.Cx * k; pivotY = worldY + g.Cy * k; }
 
-        // visible rect (scene px incl. blur margin), turned back by the spin, in rotated image coords
-        // -> original-coords bounding box
+        // the screen's corners, turned back by the spin, in original image coords
         const ang = -spinAngle * Math.PI / 180, ca = Math.cos(ang), sa = Math.sin(ang);
-        let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
-        for (const [qx, qy] of [[0, 0], [width + 2 * margin, 0], [0, height + 2 * margin], [width + 2 * margin, height + 2 * margin]]) {
+        if (g) spinReach = Screen.devicePixelRatio * Math.hypot(Math.max(Math.abs(pivotX), Math.abs(width - pivotX)),
+                                                                Math.max(Math.abs(pivotY), Math.abs(height - pivotY)));
+        const quad = [[0, 0], [width, 0], [width, height], [0, height]].map(([qx, qy]) => {
             let x = qx, y = qy;
             if (g) { const dx = qx - pivotX, dy = qy - pivotY; x = pivotX + dx * ca - dy * sa; y = pivotY + dx * sa + dy * ca; }
-            const ix = (x - worldX) / k, iy = (y - worldY) / k;
-            rx0 = Math.min(rx0, ix); rx1 = Math.max(rx1, ix); ry0 = Math.min(ry0, iy); ry1 = Math.max(ry1, iy);
-        }
-        const a = toOrig(rx0, ry0), b = toOrig(rx1, ry1);
-        const oX0 = Math.min(a[0], b[0]), oX1 = Math.max(a[0], b[0]);
-        const oY0 = Math.min(a[1], b[1]), oY1 = Math.max(a[1], b[1]);
+            return toOrig((x - worldX) / k, (y - worldY) / k);
+        });
 
         const imgPerPhys = 1 / (k * Screen.devicePixelRatio);
-        const level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
+        let level = clamp(image.topLevel - Math.floor(Math.log2(Math.max(1e-6, imgPerPhys))), baseLevel, maxLevel);
+        // While the mouse is zooming, keep the tiles already there if they're at most one level short,
+        // and otherwise load one level short (a quarter of the tiles, good for twice the distance);
+        // the sharp level loads once the mouse rests.
+        const cur = layers[front].level;
+        if (moving && cur >= 0 && level !== cur)
+            level = level - cur === 1 ? cur : Math.max(baseLevel, level - 1);
         setLevel(level);
-        const L = layers[front], ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
         // spinning brings new tiles in at the corners all the time: keep one ring ready around the view
-        const pad = g ? 1 : 0;
-        L.sync(Math.floor(oX0 / ts) - pad, Math.floor(oX1 / ts) + pad,
-               Math.floor(oY0 / ts) - pad, Math.floor(oY1 / ts) + pad);
+        layers[front].sync(quad, g ? 1 : 0);
     }
 
     // two detail layers: the new level fades in on top, the old one is dropped once it's loaded
@@ -815,6 +878,13 @@ WallpaperItem {
     function setLevel(level) {
         if (layers[front].level === level)
             return;
+        // Passing through levels quickly: the one in front never finished loading, so replace that and
+        // keep the finished one behind it on show.
+        if (!layers[front].allReady && layers[1 - front].allReady) {
+            layers[front].clear();
+            layers[front].level = level;
+            return;
+        }
         const next = layers[1 - front];
         next.clear();
         next.level = level;
@@ -832,37 +902,47 @@ WallpaperItem {
         }
     }
 
-    // Move every frame, so motion is smooth (2 s steps made a 1 h zoom visibly jump): at the display's
-    // rate while the mouse is moving the view, IdleFps otherwise, once a second while blurred (the
-    // motion can't be seen), not at all while locked or paused for a fullscreen window.
-    readonly property int frameMs: manualLive ? 0
-                                 : blurAmount > 0.5 ? 1000
-                                 : Math.round(1000 / Math.max(1, root.configuration.IdleFps))
+    // Every frame while the mouse is moving the view. On its own at most IdleFps, and in spin mode only
+    // as often as the turn moves this screen's farthest corner about 1/6 of a pixel: a slow turn looks
+    // the same at 12 fps as at 30. Nothing runs while locked or paused.
+    property real spinReach: 0         // farthest corner from the spin's centre, physical px
+    readonly property real idleFps: {
+        const top = Math.max(1, root.configuration.IdleFps);
+        if (!spinMode) return top;
+        const speed = spinReach * Math.abs(root.configuration.SpinDegreesPerMinute) * Math.PI / 180 / 60;
+        return clamp(speed * 6, Math.min(5, top), top);
+    }
+    property real lastTickMs: 0
     FrameAnimation {
-        running: !root.locked && !root.paused && !root.frozenView && root.shownId !== ""
-        onTriggered: if (Date.now() - root.lastTickMs >= root.frameMs - 4) root.tick()
+        id: frameDriver
+        running: !root.locked && !root.frozenView && root.shownId !== "" && (root.moving || !root.paused)
+        onTriggered: {
+            const now = Date.now();
+            if (root.moving || now - root.lastTickMs >= 1000 / root.idleFps - 4) {
+                root.lastTickMs = now;
+                root.tick();
+            }
+        }
     }
+    property bool moving: false        // the mouse moved the view within the last moment
+    property var lastManual: null
+    Timer { id: settle; interval: 180; onTriggered: { root.moving = false; root.tick(); } }
 
 
-    // ---- focused-window blur (not on the lock screen) -----------------------------------------------
+    // ---- fullscreen windows on this screen (not on the lock screen) -----------------------------------
     Loader {
-        id: focusBlur
+        id: fullscreenWatch
         active: !root.isGreeter
-        source: "FocusBlur.qml"
+        source: "FullscreenWatch.qml"
+        onLoaded: item.screenRect = Qt.binding(() => root.here)
     }
-    readonly property int activeHere: focusBlur.item ? focusBlur.item.activeHere : 0
-    property real blurAmount: activeHere > 0 && blurRadius > 0 ? 1 : 0
-    Behavior on blurAmount { NumberAnimation { duration: root.configuration.BlurAnimationMs; easing.type: Easing.InOutQuad } }
 
     // ---- scene -------------------------------------------------------------------------------------------
     Rectangle { anchors.fill: parent; color: "black" }
 
     Item {
         id: scene
-        x: -root.margin; y: -root.margin
-        width: root.width + 2 * root.margin
-        height: root.height + 2 * root.margin
-        visible: !fx.visible
+        width: root.width; height: root.height
         clip: true
 
         Item {
@@ -897,32 +977,20 @@ WallpaperItem {
                 TileLayer {
                     id: layerA
                     image: root.image; tileRoot: root.tileRoot; z: 1
-                    fadeMs: root.configuration.TileFadeMs
+                    fadeMs: root.revealing ? root.configuration.TileFadeMs : 200
                     revealDelay: root.revealDelay
                     priority: root.tilePriority
                 }
                 TileLayer {
                     id: layerB
                     image: root.image; tileRoot: root.tileRoot; z: 1
-                    fadeMs: root.configuration.TileFadeMs
+                    fadeMs: root.revealing ? root.configuration.TileFadeMs : 200
                     revealDelay: root.revealDelay
                     priority: root.tilePriority
                 }
             }
         }
         }
-    }
-
-    MultiEffect {
-        id: fx
-        source: scene
-        x: scene.x; y: scene.y
-        width: scene.width; height: scene.height
-        blurEnabled: true
-        blurMax: Math.max(1, root.blurRadius)
-        blur: root.blurAmount
-        autoPaddingEnabled: false
-        visible: root.blurAmount > 0.001
     }
 
     // brief "Frozen" note when Space freezes this screen (nothing when it moves again)

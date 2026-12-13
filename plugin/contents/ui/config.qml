@@ -29,6 +29,8 @@ ColumnLayout {
     property bool cfg_PauseWhenFullscreenDefault
     property bool cfg_ResumeWhereLeft
     property bool cfg_ResumeWhereLeftDefault
+    property bool cfg_PauseWhenSteamVR
+    property bool cfg_PauseWhenSteamVRDefault
     property bool cfg_PauseOnLowPower
     property bool cfg_PauseOnLowPowerDefault
     property int cfg_LowBatteryPercent
@@ -137,11 +139,16 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: pauseBox
-        text: "Pause while a fullscreen window (a game, a video) is open, downloads too"
+        text: "Pause while a window is fullscreen on the main screen (a game, a video), downloads too"
         checked: page.cfg_PauseWhenFullscreen
         onToggled: page.cfg_PauseWhenFullscreen = checked
     }
 
+    QQC2.CheckBox {
+        text: "Hold still while SteamVR is running (downloads pause too)"
+        checked: page.cfg_PauseWhenSteamVR
+        onToggled: page.cfg_PauseWhenSteamVR = checked
+    }
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         QQC2.CheckBox {

@@ -65,6 +65,11 @@ var canvas = null;
 function getCanvas() { return canvas; }
 function setCanvas(c) { canvas = c; }
 
+// ---- KDE's main screen {x, y} (its top left corner), published by the desktop on Plasma screen 0 ----
+var mainScreen = null;
+function getMainScreen() { return mainScreen; }
+function setMainScreen(m) { mainScreen = m; }
+
 // ---- ResumeWhereLeft: the view when the screen locked {imageId, cx, cy, vw, angle}, taken on unlock ----
 var held = null;
 function getHeld() { return held; }

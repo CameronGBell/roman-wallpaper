@@ -13,7 +13,7 @@ the given screen layout (the same maths as main.qml's viewAt() and tick()):
 
 Run by the wallpaper plugin (detached, one copy per image via flock), or by hand:
   get_image.py TILE_ROOT IMAGE_ID --screens '[[x,y,w,h,dpr],...]' [--zoom-hours 10] [--end-px 2]
-               [--pan-speed 3] [--margin 48] [--pan-hours 24] [--workers 6] [--plan-only]
+               [--pan-speed 3] [--margin 0] [--pan-hours 24] [--workers 6] [--plan-only]
 Without --screens it assumes one 1920x1080 screen. Resumable: valid tiles on disk are skipped.
 Standard library only, so it runs under plasmashell without the project venv.
 """
@@ -264,7 +264,7 @@ def main():
     ap.add_argument("--zoom-hours", type=float, default=10)
     ap.add_argument("--end-px", type=float, default=2, help="EndImagePxPerPhysicalPx")
     ap.add_argument("--pan-speed", type=float, default=3)
-    ap.add_argument("--margin", type=float, default=48, help="blur margin, logical px (BlurRadius + 8)")
+    ap.add_argument("--margin", type=float, default=0, help="extra px to fetch around each screen")
     ap.add_argument("--pan-hours", type=float, default=24, help="hours of the tour to put first in the order")
     ap.add_argument("--idle-mode", choices=["zoom", "spin"], default="zoom",
                     help="what the wallpaper does on its own: order the download for that")

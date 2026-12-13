@@ -4,9 +4,9 @@ import QtQuick
 // One Deep Zoom level of one image, laid out in its ORIGINAL (unrotated) full-resolution
 // pixel coordinates; the parent rotates and scales it. Only tiles in the requested range exist.
 // Each tile loads from the local cache, falling back to the remote server if it isn't there yet.
-// Loads go through a queue in `priority` order (lowest first), in batches: Qt's image loader takes
-// the newest request first, so tiles are handed over a batch at a time, the batch's farthest first,
-// and the next batch waits until this one is in. Otherwise early (central) tiles starve at the bottom.
+// Tiles are created and loaded in `priority` order (lowest first), in batches: Qt's image loader takes
+// the newest request first, so each batch goes in farthest first and the next one waits until it's in.
+// Otherwise early (central) tiles starve at the bottom.
 Item {
     id: tl
 
@@ -26,119 +26,126 @@ Item {
     readonly property int cols: image ? Math.ceil(Math.ceil(image.width / s) / tileSize) : 0
     readonly property int rows: image ? Math.ceil(Math.ceil(image.height / s) / tileSize) : 0
 
-    property int readyCount: 0
-    readonly property bool allReady: tiles.count > 0 && readyCount >= tiles.count
+    property int wantCount: 0      // tiles in the current range
+    property int readyCount: 0     // of those, loaded (or given up on)
+    readonly property bool allReady: wantCount > 0 && readyCount >= wantCount
     property string rangeKey: ""
 
     // ---- load queue ----
-    // In-flight tiles are tracked by key, not counted: a tile can sit in `pending` twice (it left the
-    // range while waiting and came back, which spinning does all the time), and a counter then went up
-    // twice but down once, so it never reached 0 and nothing else ever loaded (big blurry patches of
-    // the base layer wherever the view turned to next). The watchdog frees a batch that hangs anyway.
-    property var queued: ({})      // "c_r" -> tile item still waiting or loading
-    property var pending: []       // [prio, key], sorted descending so pop() gives the next tile
-    property bool pendingDirty: false
-    property var flying: ({})      // "c_r" -> tile item of the current batch, until it has loaded
-    property int gen: 0            // bumped by clear(), so tiles of an old batch don't touch the queue
+    // A tile is only created when its turn to load comes: creating a whole level's worth at once (hundreds)
+    // froze every screen for a moment. Tiles are keyed by r * cols + c.
+    property var made: ({})        // key -> true for tiles in the model
+    property var pending: []       // keys still to create, farthest first, so pop() gives the next one
+    property var flying: ({})      // key -> true for the current batch, until loaded
+    property int flyingCount: 0
+    signal hurry()                 // show tiles still waiting for the launch wave at once
 
-    function flyingCount() { return Object.keys(flying).length; }
-    function enqueue(t) {
-        const key = t.c + "_" + t.r;
-        queued[key] = t;
-        pending.push([priority(level, t.c, t.r), key]);
-        pendingDirty = true;
-        Qt.callLater(pump);
-    }
     function pump() {
-        if (pendingDirty) {
-            pending.sort((a, b) => b[0] - a[0]);
-            pendingDirty = false;
-        }
-        if (flyingCount() > 0)
+        if (flyingCount > 0 || pending.length === 0)
             return;
-        const batch = [], seen = {};
-        while (batch.length < maxInFlight && pending.length > 0) {
-            const key = pending.pop()[1], t = queued[key];
-            if (t && !seen[key] && !t.loading && !t.go) {
-                seen[key] = true;
-                batch.push(t);
-            }
+        const batch = pending.splice(Math.max(0, pending.length - maxInFlight));
+        flying = {};
+        flyingCount = batch.length;
+        for (const key of batch) {
+            flying[key] = true;
+            made[key] = true;
         }
-        for (const t of batch)
-            flying[t.c + "_" + t.r] = t;
-        if (batch.length > 0)
-            watchdog.restart();
+        watchdog.restart();
         // the farthest first: Qt's loader serves the newest request first
-        for (let i = batch.length - 1; i >= 0; i--) {
-            batch[i].loading = true;
-            batch[i].go = true;
-        }
+        for (const key of batch)
+            tiles.append({ key: key, c: key % cols, r: Math.floor(key / cols), ready: false });
     }
-    function finished(t) {
-        if (t.gen !== gen)
+    function landed(key) {
+        if (!flying[key])
             return;
-        t.loading = false;
-        const key = t.c + "_" + t.r;
-        if (flying[key] === t) {
-            delete flying[key];
-            if (flyingCount() === 0) {
-                watchdog.stop();
-                Qt.callLater(pump);
-            }
+        delete flying[key];
+        if (--flyingCount === 0) {
+            watchdog.stop();
+            Qt.callLater(pump);
         }
-    }
-    function forget(t) {
-        if (t.gen !== gen)
-            return;
-        const key = t.c + "_" + t.r;
-        if (queued[key] === t)
-            delete queued[key];
-        finished(t);
     }
     Timer {
         id: watchdog
         interval: 15000      // a batch still not in after this long no longer holds up the rest
-        onTriggered: { tl.flying = {}; tl.pump(); }
+        onTriggered: { tl.flying = {}; tl.flyingCount = 0; tl.pump(); }
     }
 
     function clear() {
-        gen++;
-        queued = {};
         pending = [];
         flying = {};
+        flyingCount = 0;
+        made = {};
         watchdog.stop();
-        tiles.clear();
+        wantCount = 0;
         readyCount = 0;
+        tiles.clear();
         rangeKey = "";
     }
 
-    // Show tiles c0..c1 x r0..r1 (clamped). Keeps tiles already loaded.
-    function sync(c0, c1, r0, r1) {
+    function syncAll() {
+        sync([[0, 0], [image.width, 0], [image.width, image.height], [0, image.height]], 0);
+    }
+    // Show the tiles a convex quad (full-res image coords) touches, plus `pad` rings around them.
+    // Keeps tiles already loaded.
+    function sync(quad, pad) {
         if (!image || level < 0)
             return;
-        c0 = Math.max(0, c0); r0 = Math.max(0, r0);
-        c1 = Math.min(cols - 1, c1); r1 = Math.min(rows - 1, r1);
-        const key = image.id + ":" + level + ":" + c0 + "," + c1 + "," + r0 + "," + r1;
-        if (key === rangeKey)
+        const ts = tileSize * s;
+        let y0 = Infinity, y1 = -Infinity;
+        for (const p of quad) { y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+        const r0 = Math.max(0, Math.floor(y0 / ts) - pad), r1 = Math.min(rows - 1, Math.floor(y1 / ts) + pad);
+        const spans = [];      // per row: first and last column
+        for (let r = r0; r <= r1; r++) {
+            // the quad's extent in x within this row (and `pad` rows either side)
+            const a = (r - pad) * ts, b = (r + 1 + pad) * ts;
+            let x0 = Infinity, x1 = -Infinity;
+            for (let i = 0; i < quad.length; i++) {
+                const p = quad[i], q = quad[(i + 1) % quad.length];
+                if (Math.max(p[1], q[1]) < a || Math.min(p[1], q[1]) > b)
+                    continue;
+                const dy = q[1] - p[1];
+                let u = 0, v = 1;      // the part of this edge inside a..b
+                if (dy !== 0) {
+                    const ta = (a - p[1]) / dy, tb = (b - p[1]) / dy;
+                    u = Math.max(0, Math.min(ta, tb));
+                    v = Math.min(1, Math.max(ta, tb));
+                }
+                const xu = p[0] + (q[0] - p[0]) * u, xv = p[0] + (q[0] - p[0]) * v;
+                x0 = Math.min(x0, xu, xv);
+                x1 = Math.max(x1, xu, xv);
+            }
+            spans.push([Math.max(0, Math.floor(x0 / ts) - pad), Math.min(cols - 1, Math.floor(x1 / ts) + pad)]);
+        }
+        const rk = image.id + ":" + level + ":" + r0 + ":" + spans.join(";");
+        if (rk === rangeKey)
             return;
-        rangeKey = key;
-        const want = {};
-        for (let r = r0; r <= r1; r++)
-            for (let c = c0; c <= c1; c++)
-                want[c + "_" + r] = true;
+        rangeKey = rk;
+
+        const want = {}, todo = [];
+        let n = 0;
+        for (let i = 0; i < spans.length; i++)
+            for (let c = spans[i][0]; c <= spans[i][1]; c++) {
+                const key = (r0 + i) * cols + c;
+                want[key] = true;
+                n++;
+                if (!made[key]) todo.push([priority(level, c, r0 + i), key]);
+            }
+        let ready = 0;
         for (let i = tiles.count - 1; i >= 0; i--) {
-            const t = tiles.get(i);
-            const k = t.c + "_" + t.r;
-            if (want[k]) delete want[k];
-            else {
-                if (t.ready) readyCount--;
+            const t = tiles.get(i), key = t.key;
+            if (want[key]) {
+                if (t.ready) ready++;
+            } else {
+                delete made[key];
                 tiles.remove(i);
+                landed(key);
             }
         }
-        for (const k in want) {
-            const p = k.split("_");
-            tiles.append({ c: parseInt(p[0]), r: parseInt(p[1]), ready: false });
-        }
+        todo.sort((p, q) => q[0] - p[0]);
+        pending = todo.map(t => t[1]);
+        wantCount = n;
+        readyCount = ready;
+        Qt.callLater(pump);
     }
 
     ListModel { id: tiles }
@@ -148,19 +155,17 @@ Item {
         delegate: Image {
             id: tile
             required property int index
+            required property int key
             required property int c
             required property int r
             readonly property string name: tl.level + "/" + c + "_" + r + "." + tl.ext
             property bool remote: false
-            property bool go: false        // set by the queue when it's this tile's turn to load
-            property bool loading: false
-            property int gen: -1           // tl.gen when created (assigned once, not bound)
+            property bool settled: false
             x: (c * tl.tileSize - (c > 0 ? 1 : 0)) * tl.s
             y: (r * tl.tileSize - (r > 0 ? 1 : 0)) * tl.s
             width: implicitWidth * tl.s
             height: implicitHeight * tl.s
-            source: !go ? ""
-                    : remote ? tl.image.base + "/manifest_files/" + name
+            source: remote ? tl.image.base + "/manifest_files/" + name
                     : tl.tileRoot + "/" + tl.image.id + "/" + name
             asynchronous: true
             cache: false
@@ -174,19 +179,25 @@ Item {
                 NumberAnimation { target: tile; property: "opacity"; to: 1; duration: tl.fadeMs; easing.type: Easing.InOutQuad }
             }
 
+            Connections {
+                target: tl
+                function onHurry() {
+                    if (reveal.running) { reveal.stop(); tile.opacity = 1; }
+                }
+            }
             function done() {
+                if (settled) return;
+                settled = true;
                 tiles.setProperty(index, "ready", true);
                 tl.readyCount++;
-                tl.finished(tile);
+                tl.landed(key);
             }
-            Component.onCompleted: { gen = tl.gen; tl.enqueue(tile); }
-            Component.onDestruction: tl.forget(tile)
             onStatusChanged: {
                 if (status === Image.Ready) {
                     wait.duration = Math.max(0, tl.revealDelay(tl.level, c, r));
                     reveal.start();
                     done();
-                } else if (status === Image.Error && go) {
+                } else if (status === Image.Error) {
                     if (!remote) remote = true;   // not cached yet: stream it from the server
                     else done();                  // give up on this tile; the base layer shows through
                 }

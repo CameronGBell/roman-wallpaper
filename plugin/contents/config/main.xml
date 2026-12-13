@@ -40,6 +40,10 @@
       <label>Internal: the last view, saved every minute for ResumeWhereLeft (JSON)</label>
       <default></default>
     </entry>
+    <entry name="PauseWhenSteamVR" type="Bool">
+      <label>Freeze the animation and pause downloads while SteamVR is running</label>
+      <default>true</default>
+    </entry>
     <entry name="PauseOnLowPower" type="Bool">
       <label>Freeze the animation and pause downloads when the battery is low or the power-saver profile is on</label>
       <default>true</default>
@@ -65,7 +69,7 @@
       <default>30</default>
     </entry>
     <entry name="PauseWhenFullscreen" type="Bool">
-      <label>Freeze the animation and pause downloads while a fullscreen window (a game, a video) is open</label>
+      <label>Freeze the animation and pause downloads while a window (a game, a video) is fullscreen on KDE's main screen</label>
       <default>true</default>
     </entry>
     <entry name="ManualHoldSeconds" type="Int">
@@ -87,14 +91,6 @@
     <entry name="PanDownloadHours" type="Double">
       <label>Hours of the tour whose tiles download first; the rest of the image follows</label>
       <default>24</default>
-    </entry>
-    <entry name="BlurRadius" type="Int">
-      <label>Blur radius when a focused window is on the screen</label>
-      <default>40</default>
-    </entry>
-    <entry name="BlurAnimationMs" type="Int">
-      <label>Blur fade duration (ms)</label>
-      <default>400</default>
     </entry>
     <entry name="TimeOffsetHours" type="Double">
       <label>Testing: pretend the session started this many hours earlier</label>

@@ -75,10 +75,10 @@ slowly (`SpinDegreesPerMinute`, 3°/min) about the centre of the image, zoomed s
 Scrolling and dragging work in both; in spin mode the turn holds while you interact, then carries on
 about the image centre from your view.
 
-**Smoothness and cost:** the view moves every frame, at `IdleFps` (15 or 30) on its own and at the
-display rate while you scroll or drag; once a second while a focused window blurs the screen. Measured on
-this machine (RTX 3090, three screens, idle GPU clock 210 MHz): 30 fps ≈ 10% of one CPU core, +6 W GPU;
-15 fps ≈ +2 W; paused ≈ 2% CPU, nothing on the GPU. VRAM ≈ 0.6 GB of tiles.
+**Smoothness and cost:** the view moves every frame while you scroll or drag, and on its own at up to
+`IdleFps` (15 or 30). Spin mode only updates as often as the turn is visible (about 12 to 15 a second at
+3°/min). Tiles are created a few at a time, and while you zoom a coarser set is loaded (a quarter of the
+tiles), with the sharp one following as soon as the mouse rests.
 
 **Freeze one screen:** Space on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
 the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
@@ -91,8 +91,12 @@ below ..."). A wireless mouse's battery doesn't count.
 **Spin start zoom:** spin mode starts `SpinStartZoom` (1.5x) past the widest view that can turn without
 showing the image's edge, so there's room to move rather than being pinned at that limit.
 
-**Games:** while any fullscreen window is open (games, fullscreen video) every screen freezes and the
-background download is suspended; both carry on where they stopped (`PauseWhenFullscreen`).
+**Games:** while a window is fullscreen on the main screen (the one set as main in KDE's display
+settings) every screen freezes and the background download is suspended; both carry on where they stopped (`PauseWhenFullscreen`).
+Fullscreen on a side screen pauses nothing.
+
+**SteamVR:** while SteamVR is running (`vrserver`, checked every 5 s) every screen freezes the same way
+(`PauseWhenSteamVR`).
 
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
@@ -103,8 +107,14 @@ serves the newest request first and otherwise fills the screen bottom-up.
 - From login it zooms in over 10 h (exponential, so the speed feels constant), from the widest frame
   inside the mosaic's border to 2 image px per physical px, centred on the galactic core.
   Then it pans slowly (3 logical px/s) on a Lissajous path that tours the whole mosaic over days.
-- A screen blurs (radius 40) while it holds the focused window. The others stay sharp.
 - Tiles are read live from `tiles/` at the detail level each screen needs.
+
+## Login screen
+
+`login/install.sh` puts the Carina Nebula on the Plasma login screen (Plasma Login Manager), one picture
+spread across all screens. `login/install.sh IMAGE_ID` uses another image, `--remove` goes back to the
+previous wallpaper. It renders the picture, then uses sudo to copy the small `roman.span` wallpaper plugin
+(`login/plugin`) to `/usr/share/plasma/wallpapers` and set `WallpaperPluginId` in `/etc/plasmalogin.conf`.
 
 ## Layout
 
@@ -130,4 +140,4 @@ serves the newest request first and otherwise fills the screen bottom-up.
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
 ImageId, IdleMode, SpinDegreesPerMinute, ZoomHours, IdleFps, PauseWhenFullscreen, ResetZoomOnUnlock and
-ManualHoldSeconds (all on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, BlurRadius, BlurAnimationMs, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ManualHoldSeconds (all on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
