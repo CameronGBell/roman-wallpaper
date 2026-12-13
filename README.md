@@ -25,12 +25,11 @@ SkipReview
 The repos are private, so git needs access once per machine: `gh auth login && gh auth setup-git`. Then:
 
 ```sh
-paru -Sy --pkgbuilds       # fetch the repos (-Sya skips them)
-paru -S roman-wallpaper
+paru -Syu roman-wallpaper   # updates the system too; plain -S can't see a newly added repo
 roman-wallpaper-setup --apply    # use it on every desktop
 ```
 
-After that a normal `paru` updates it whenever there's a new release. A copy or link in
+After that a normal `paru` (or `paru -Syu`) updates it whenever there's a new release; `paru -Sua` skips it. A copy or link in
 `~/.local/share/plasma/wallpapers` hides the packaged plugin; `roman-wallpaper-setup` removes it. The login
 screen (`login/install.sh`) isn't packaged.
 
