@@ -1,6 +1,6 @@
 pkgbase = roman-wallpaper
 	pkgdesc = Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens
-	pkgver = 1.7
+	pkgver = 1.7.1
 	pkgrel = 1
 	url = https://github.com/CameronGBell/roman-wallpaper
 	install = roman-wallpaper.install
@@ -15,7 +15,5 @@ pkgbase = roman-wallpaper
 	depends = util-linux
 	depends = dbus
 	depends = procps-ng
-	source = roman-wallpaper::git+https://github.com/CameronGBell/roman-wallpaper.git#tag=v1.7
-	sha256sums = SKIP
 
 pkgname = roman-wallpaper
