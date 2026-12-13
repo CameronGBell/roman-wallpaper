@@ -14,10 +14,12 @@ Add both repos to `~/.config/paru/paru.conf` (if that file is new, start it with
 [plasma-theme]
 Url = https://github.com/CameronGBell/Plasma-Theme
 Path = packaging
+SkipReview
 
 [roman-wallpaper]
 Url = https://github.com/CameronGBell/roman-wallpaper
 Path = packaging
+SkipReview
 ```
 
 The repos are private, so git needs access once per machine: `gh auth login && gh auth setup-git`. Then:
