@@ -1,5 +1,6 @@
-# Built from the release tag v$pkgver. Use ../release.sh to bump it.
-# The repo is private: git needs access (`gh auth login && gh auth setup-git`).
+# Builds the release tag v$pkgver out of the git clone this file sits in. There's
+# no source=() because makepkg ignores the user's git login, so it can't download
+# a private repo; paru can, and its clone has the tags. Use ../release.sh to bump it.
 pkgname=roman-wallpaper
 pkgver=1.7
 pkgrel=1
@@ -10,8 +11,12 @@ license=(GPL-2.0-or-later)
 depends=(plasma-workspace kpackage kconfig qt6-tools python util-linux dbus procps-ng)
 makedepends=(git)
 install=roman-wallpaper.install
-source=("$pkgname::git+$url.git#tag=v$pkgver")
-sha256sums=(SKIP)
+
+prepare() {
+  rm -rf "$srcdir/$pkgname"
+  git -C "$startdir/.." archive --prefix="$pkgname/" -o "$srcdir/src.tar" "v$pkgver"
+  tar -xf "$srcdir/src.tar" -C "$srcdir"
+}
 
 package() {
   cd "$pkgname"
