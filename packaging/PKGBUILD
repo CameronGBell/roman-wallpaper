@@ -1,7 +1,7 @@
 # Built from the release tag v$pkgver. Use ../release.sh to bump it.
 # The repo is private: git needs access (`gh auth login && gh auth setup-git`).
 pkgname=roman-wallpaper
-pkgver=1.6
+pkgver=1.7
 pkgrel=1
 pkgdesc="Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens"
 arch=(any)
