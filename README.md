@@ -25,7 +25,7 @@ SkipReview
 The repos are private, so git needs access once per machine: `gh auth login && gh auth setup-git`. Then:
 
 ```sh
-paru -Sya                  # fetch the repos
+paru -Sy --pkgbuilds       # fetch the repos (-Sya skips them)
 paru -S roman-wallpaper
 roman-wallpaper-setup --apply    # use it on every desktop
 ```
