@@ -2,7 +2,7 @@
 # no source=() because makepkg ignores the user's git login, so it can't download
 # a private repo; paru can, and its clone has the tags. Use ../release.sh to bump it.
 pkgname=roman-wallpaper
-pkgver=1.7.3
+pkgver=1.7.4
 pkgrel=1
 pkgdesc="Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens"
 arch=(any)
