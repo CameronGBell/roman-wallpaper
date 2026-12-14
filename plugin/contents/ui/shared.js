@@ -70,11 +70,16 @@ var mainScreen = null;
 function getMainScreen() { return mainScreen; }
 function setMainScreen(m) { mainScreen = m; }
 
-// ---- ResumeWhereLeft: the view when the screen locked {imageId, cx, cy, vw, angle}, taken on unlock ----
+// ---- ResumeWhereLeft (view states as made by main.qml viewState) ----
+// the view when the screen locked, taken on unlock
 var held = null;
 function getHeld() { return held; }
 function setHeld(h) { held = h; }
-// the saved view is restored once per Plasma start, by the first screen to load
-var restored = false;
-function getRestored() { return restored; }
-function setRestored(v) { restored = v; }
+// when the newest view saved or restored so far was saved; older ones are never restored. -1 = none yet
+var viewTime = -1;
+function getViewTime() { return viewTime; }
+function setViewTime(t) { viewTime = Math.max(viewTime, t); }
+// a view restored moments ago, applied again if the screens are still settling
+var pending = null, pendingUntil = 0;
+function getPending() { return pending && Date.now() < pendingUntil ? pending : null; }
+function setPending(p) { pending = p; pendingUntil = Date.now() + 20000; }

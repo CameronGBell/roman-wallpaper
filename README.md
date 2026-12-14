@@ -86,7 +86,8 @@ screen is unlocked" to keep the zoom running across locks). The lock screen show
 
 **Carry on where it was** (on by default, "Carry on from where it was"): unlocking carries on from the
 view you locked at (the spin holds its angle while locked), and so do logging in and restarting Plasma:
-the view (centre, scale, spin angle) is saved every minute in `LastView`. Untick it to get the
+the view (centre, scale, spin angle) is saved in `LastView` just after you zoom or drag, on lock, on pause
+and every minute. Each screen keeps a copy and the newest one wins. Untick it to get the
 "Start the zoom over each time the screen is unlocked" behaviour back.
 
 **Screens coming and going:** a screen added (or woken from DPMS) extends the picture: every other
