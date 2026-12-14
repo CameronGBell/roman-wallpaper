@@ -354,7 +354,7 @@ WallpaperItem {
         tick();
     }
 
-    // ---- launch reveal: tiles load and fade in on a wave spreading out from the centre of each monitor ----
+    // ---- launch reveal: tiles load and fade in on one wave spreading out from the centre of the main monitor ----
     property real revealStartMs: 0
     readonly property int waveMs: root.configuration.RevealSeconds * 1000
     property bool revealing: false
@@ -387,8 +387,17 @@ WallpaperItem {
     }
     Timer { id: baseCap; interval: 30000; onTriggered: root.baseShown = true }
 
-    // distance (logical px) from the centre of this monitor to the centre of a tile, as drawn: the
+    // distance (logical px) from the centre of the main monitor to the centre of a tile, as drawn: the
     // spin turns the tiles about the image centre, so it has to be applied here too
+    readonly property real waveX: mainCx + canvas.x - here.x      // that centre, in this screen's coords
+    readonly property real waveY: mainCy + canvas.y - here.y
+    // how far the wave has to go: the farthest corner of all the screens
+    readonly property real waveReach: Math.max(1, Math.hypot(Math.max(mainCx, canvas.width - mainCx),
+                                                             Math.max(mainCy, canvas.height - mainCy)))
+    // At startup a screen can load before the main one has said which it is.
+    onWaveXChanged: Qt.callLater(resortTiles)
+    onWaveYChanged: Qt.callLater(resortTiles)
+    function resortTiles() { layerA.resort(); layerB.resort(); }
     function centreDist(level, c, r) {
         const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
         const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
@@ -398,12 +407,12 @@ WallpaperItem {
             x = pivotX + dx * Math.cos(a) - dy * Math.sin(a);
             y = pivotY + dx * Math.sin(a) + dy * Math.cos(a);
         }
-        return Math.hypot(x - width / 2, y - height / 2);
+        return Math.hypot(x - waveX, y - waveY);
     }
     function revealDelay(level, c, r) {
         if (!revealing)
             return 0;
-        const frac = clamp(centreDist(level, c, r) / Math.max(1, Math.hypot(width, height) / 2), 0, 1);
+        const frac = clamp(centreDist(level, c, r) / waveReach, 0, 1);
         return revealStartMs + frac * waveMs + Math.random() * 250 - Date.now();
     }
     // ---- canvas = bounding box of all screens ----------------------------------------------------

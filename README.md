@@ -138,7 +138,7 @@ Fullscreen on a side screen pauses nothing.
 **SteamVR:** while SteamVR is running (`vrserver`, checked every 5 s) every screen freezes the same way
 (also `PauseWhenFullscreen`).
 
-**Launch reveal:** tiles load and fade in on a wave spreading out from the centre of each monitor
+**Launch reveal:** tiles load and fade in on a wave spreading out from the centre of the main monitor
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
 serves the newest request first and otherwise fills the screen bottom-up.
 

@@ -55,6 +55,11 @@ Item {
         for (const key of batch)
             tiles.append({ key: key, c: key % cols, r: Math.floor(key / cols), ready: false });
     }
+    // the priorities changed: put the tiles still to load in their new order
+    function resort() {
+        pending = pending.map(key => [priority(level, key % cols, Math.floor(key / cols)), key])
+                         .sort((p, q) => q[0] - p[0]).map(t => t[1]);
+    }
     function landed(key) {
         if (!flying[key])
             return;
