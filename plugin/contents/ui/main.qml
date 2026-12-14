@@ -354,7 +354,7 @@ WallpaperItem {
         tick();
     }
 
-    // ---- launch reveal: tiles load and fade in on a wave spreading out from the centre of all screens ----
+    // ---- launch reveal: tiles load and fade in on a wave spreading out from the centre of each monitor ----
     property real revealStartMs: 0
     readonly property int waveMs: root.configuration.RevealSeconds * 1000
     property bool revealing: false
@@ -387,36 +387,30 @@ WallpaperItem {
     }
     Timer { id: baseCap; interval: 30000; onTriggered: root.baseShown = true }
 
-    // distance (canvas px) from the wave centre to the centre of a tile at this level
-    function waveDist(level, c, r) {
+    // distance (logical px) from the centre of this monitor to the centre of a tile, as drawn: the
+    // spin turns the tiles about the image centre, so it has to be applied here too
+    function centreDist(level, c, r) {
         const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
         const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        return Math.hypot((p[0] - viewOx) * k - waveCx, (p[1] - viewOy) * k - waveCy);
+        let x = worldX + p[0] * k, y = worldY + p[1] * k;
+        if (spinMode) {
+            const a = spinAngle * Math.PI / 180, dx = x - pivotX, dy = y - pivotY;
+            x = pivotX + dx * Math.cos(a) - dy * Math.sin(a);
+            y = pivotY + dx * Math.sin(a) + dy * Math.cos(a);
+        }
+        return Math.hypot(x - width / 2, y - height / 2);
     }
     function revealDelay(level, c, r) {
         if (!revealing)
             return 0;
-        const frac = clamp(waveDist(level, c, r) / waveReach, 0, 1);
+        const frac = clamp(centreDist(level, c, r) / Math.max(1, Math.hypot(width, height) / 2), 0, 1);
         return revealStartMs + frac * waveMs + Math.random() * 250 - Date.now();
     }
-    // load order: outward from the wave centre during the reveal, from this screen's centre afterwards
-    function tilePriority(level, c, r) {
-        if (revealing)
-            return waveDist(level, c, r);
-        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
-        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        const sx = here.x - canvas.x + width / 2, sy = here.y - canvas.y + height / 2;
-        return Math.hypot((p[0] - viewOx) * k - sx, (p[1] - viewOy) * k - sy);
-    }
-
     // ---- canvas = bounding box of all screens ----------------------------------------------------
     property rect canvas: Qt.rect(0, 0, width, height)
     property real maxDpr: 1
     property real mainCx: width / 2     // centre of the main screen (see updateMain), canvas px
     property real mainCy: height / 2
-    property real waveCx: width / 2     // wave centre = centre of the bounding box of all screens
-    property real waveCy: height / 2
-    property real waveReach: 1
     // The canvas must follow every screen's position, size and scale, not just screens coming and
     // going: a screen that comes back (login, DPMS, a monitor waking up) is often added first and put
     // in place a moment later, and a canvas measured in between made the view too wide for the real
@@ -533,9 +527,6 @@ WallpaperItem {
             Shared.setCanvas({ key: key, rect: rect });
         maxDpr = d;
         updateMain();
-        waveCx = canvas.width / 2;
-        waveCy = canvas.height / 2;
-        waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
         const pending = Shared.getPending();
         if (carry && pending && pending.imageId === image.id && (!prev || prev.key !== key)) {
             applyState(pending);
@@ -1022,14 +1013,14 @@ WallpaperItem {
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.revealing ? root.configuration.TileFadeMs : 200
                     revealDelay: root.revealDelay
-                    priority: root.tilePriority
+                    priority: root.centreDist
                 }
                 TileLayer {
                     id: layerB
                     image: root.image; tileRoot: root.tileRoot; z: 1
                     fadeMs: root.revealing ? root.configuration.TileFadeMs : 200
                     revealDelay: root.revealDelay
-                    priority: root.tilePriority
+                    priority: root.centreDist
                 }
             }
         }
