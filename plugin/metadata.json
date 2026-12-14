@@ -8,7 +8,7 @@
         "Id": "roman.galactic",
         "License": "GPLv2+",
         "Name": "Roman Galactic Centre",
-        "Version": "1.7.2"
+        "Version": "1.7.3"
     },
     "X-Plasma-API-Minimum-Version": "6.0"
 }
