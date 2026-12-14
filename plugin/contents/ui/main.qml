@@ -159,7 +159,7 @@ WallpaperItem {
     // one screen's settings is copied to the others.
     readonly property var sharedKeys: ["IdleMode", "SpinDegreesPerMinute", "IdleFps", "PauseWhenFullscreen",
                                        "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
-                                       "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower", "PauseWhenSteamVR",
+                                       "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower",
                                        "LowBatteryPercent", "SpinStartZoom", "KeepStill"]
     readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
     onSharedValuesChanged: if (ready) { propagateSoon.restart(); replanDownload.restart(); }
@@ -323,7 +323,7 @@ WallpaperItem {
                 }
                 Shared.notify();
             }
-        } else if (root.configuration.ResetZoomOnUnlock) {
+        } else if (root.configuration.ResetZoomOnUnlock && !frozen) {
             resetMs = Date.now();   // the zoom starts over from the whole image
             Shared.setManual(null);
             Shared.setResume(null);
@@ -528,10 +528,6 @@ WallpaperItem {
             canvas = prev.rect;               // the shared view is still in the old span's terms
             carried = moveView(liveView(), prev.rect, rect);
         }
-        if (frozenView && frozenView.rect.width > 0 && rect.width > 0
-                && (frozenView.rect.x !== rect.x || frozenView.rect.width !== rect.width
-                    || frozenView.rect.y !== rect.y || frozenView.rect.height !== rect.height))
-            frozenView = { v: moveView(frozenView.v, frozenView.rect, rect), a: frozenView.a, rect: rect };
         canvas = rect;
         if (carry && !isGreeter)
             Shared.setCanvas({ key: key, rect: rect });
@@ -768,7 +764,7 @@ WallpaperItem {
     // ---- static while SteamVR runs: its GPU time and VRAM go to the headset ------------------------
     // Only a fresh check sets this vote (not votePause), so screens can't vote with stale answers.
     function voteSteamVR(running) {
-        if (Shared.setVote("steamvr", running && root.configuration.PauseWhenSteamVR)) pauseChanged();
+        if (Shared.setVote("steamvr", running && root.configuration.PauseWhenFullscreen)) pauseChanged();
     }
     readonly property string vrCheckCmd: "pgrep -x vrserver >/dev/null && echo 1 || echo 0"
         + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
@@ -796,18 +792,13 @@ WallpaperItem {
     }
     onLowPowerChanged: votePause()
 
-    // ---- FreezeKey on the empty desktop freezes this screen alone, until pressed again -----------------
-    property var frozenView: null     // {v: view, a: spin angle, rect: the canvas it was taken in}
+    // ---- FreezeKey on the empty desktop freezes every screen, until pressed again ---------------------
+    property bool frozen: false       // follows Shared.getFrozen()
     function toggleFreeze() {
-        if (frozenView) {
-            frozenView = null;
-            freezeNote.hide();
-            tick();
-        } else {
-            frozenView = { v: liveView(), a: spinAngleNow(), rect: canvas };
-            freezeNote.show("Frozen");
-        }
+        Shared.setFrozen(!Shared.getFrozen());
+        Shared.notify();
     }
+    onFrozenChanged: frozen ? freezeNote.show("Frozen") : freezeNote.hide()
     property bool paused: false
 
     function onSharedChanged() {
@@ -817,6 +808,7 @@ WallpaperItem {
             updateCanvas(false);
         updateMain();
         paused = Shared.isPaused();
+        frozen = Shared.getFrozen();
         const m = Shared.getManual();
         if (m && m !== lastManual) {
             moving = true;
@@ -888,9 +880,9 @@ WallpaperItem {
     function tick() {
         if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
             return;
-        const v = frozenView ? frozenView.v : liveView();
+        const v = liveView();
         zooming = v.zooming;
-        spinAngle = frozenView ? frozenView.a : spinAngleNow();
+        spinAngle = spinAngleNow();
         k = canvas.width / v.vw;
         const sx = here.x - canvas.x, sy = here.y - canvas.y;
         viewOx = v.cx - v.vw / 2;
@@ -966,7 +958,7 @@ WallpaperItem {
     property real lastTickMs: 0
     FrameAnimation {
         id: frameDriver
-        running: !root.locked && !root.frozenView && root.shownId !== "" && (root.moving || !(root.paused || root.still))
+        running: !root.locked && !root.frozen && root.shownId !== "" && (root.moving || !(root.paused || root.still))
         onTriggered: {
             const now = Date.now();
             if (root.moving || now - root.lastTickMs >= 1000 / root.idleFps - 4) {
@@ -1044,7 +1036,7 @@ WallpaperItem {
         }
     }
 
-    // brief "Frozen" note when FreezeKey freezes this screen (nothing when it moves again)
+    // brief "Frozen" note when FreezeKey freezes the picture (nothing when it moves again)
     Rectangle {
         id: freezeNote
         function show(t) { noteText.text = t; noteAnim.restart(); }
@@ -1073,6 +1065,7 @@ WallpaperItem {
         if (!isGreeter && Shared.getStill() !== null && Shared.getStill() !== still)
             root.configuration.KeepStill = Shared.getStill();
         Shared.setStill(still);
+        frozen = Shared.getFrozen();
         if (Shared.getSpin().since === null && !Shared.getManual())
             Shared.setSpin(0, Date.now());              // spin mode turns from load
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))

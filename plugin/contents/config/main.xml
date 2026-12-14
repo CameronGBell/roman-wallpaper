@@ -40,10 +40,6 @@
       <label>Internal: the last view, saved every minute for ResumeWhereLeft (JSON)</label>
       <default></default>
     </entry>
-    <entry name="PauseWhenSteamVR" type="Bool">
-      <label>Freeze the animation and pause downloads while SteamVR is running</label>
-      <default>true</default>
-    </entry>
     <entry name="PauseOnLowPower" type="Bool">
       <label>Freeze the animation and pause downloads when the battery is low or the power-saver profile is on</label>
       <default>true</default>
@@ -73,11 +69,11 @@
       <default>30</default>
     </entry>
     <entry name="PauseWhenFullscreen" type="Bool">
-      <label>Freeze the animation and pause downloads while a window (a game, a video) is fullscreen on KDE's main screen</label>
+      <label>Freeze the animation and pause downloads while a window (a game, a video) is fullscreen on KDE's main screen, or SteamVR is running</label>
       <default>true</default>
     </entry>
     <entry name="FreezeKey" type="String">
-      <label>Key that freezes / unfreezes the picture on the screen whose desktop has the focus, e.g. Space or Ctrl+F (empty = none)</label>
+      <label>Key that freezes / unfreezes the picture on every screen, e.g. Space or Ctrl+F (empty = none)</label>
       <default>Space</default>
     </entry>
     <entry name="DragButton" type="Int">

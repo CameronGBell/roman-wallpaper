@@ -4,7 +4,7 @@
 //   touchpad scroll        zoom (same as the wheel)
 //   touchpad pinch         zoom
 //   left drag on empty     pan (DragButton, DragModifier)
-//   Space                  freeze this screen's picture until pressed again (FreezeKey; others carry on)
+//   Space                  freeze the picture on every screen until pressed again (FreezeKey)
 // Everything else (other buttons, presses on icons, other modifiers) passes through to the desktop,
 // so e.g. Shift/Ctrl drag still draws the folder view's selection rectangle. A plain left click
 // clears the icon selection, and press-and-hold still enters edit mode.
@@ -22,7 +22,7 @@ MouseArea {
     property var folderLoader: null   // gives the grid (to leave icons alone) and the selection model
     readonly property var gridView: folderLoader && folderLoader.view && folderLoader.view.view
                                     ? folderLoader.view.view : null
-    readonly property bool live: !!wallpaper && !wallpaper.locked && !wallpaper.frozenView
+    readonly property bool live: !!wallpaper && !wallpaper.locked && !wallpaper.frozen
 
     readonly property var cfg: wallpaper ? wallpaper.configuration : null
     readonly property int dragButton: cfg ? cfg.DragButton : Qt.LeftButton
@@ -101,7 +101,7 @@ MouseArea {
         wheel.accepted = true;
     }
 
-    // A window shortcut: each screen's desktop is its own window, so it freezes just that screen.
+    // A window shortcut: it works on whichever screen's desktop has the focus, and freezes them all.
     // Text fields (a widget's, an icon being renamed) take plain keys first, as typing.
     Shortcut {
         sequence: ov.cfg ? ov.cfg.FreezeKey : ""

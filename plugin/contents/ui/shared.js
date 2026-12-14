@@ -40,8 +40,12 @@ function setVote(screen, v) {
 var still = null;
 function getStill() { return still; }
 function setStill(s) { still = s; updateClock(); }
+// FreezeKey: every screen holds still until it's pressed again; downloads carry on here too
+var frozen = false;
+function getFrozen() { return frozen; }
+function setFrozen(f) { frozen = f; updateClock(); }
 function updateClock() {
-    const stop = isPaused() || still === true;
+    const stop = isPaused() || still === true || frozen;
     const last = pauses.length ? pauses[pauses.length - 1] : null;
     const stopped = !!last && last[1] === null;
     if (stop && !stopped) pauses.push([Date.now(), null]);

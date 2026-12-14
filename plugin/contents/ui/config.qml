@@ -42,8 +42,6 @@ ColumnLayout {
     property bool cfg_PauseWhenFullscreenDefault
     property bool cfg_ResumeWhereLeft
     property bool cfg_ResumeWhereLeftDefault
-    property bool cfg_PauseWhenSteamVR
-    property bool cfg_PauseWhenSteamVRDefault
     property bool cfg_PauseOnLowPower
     property bool cfg_PauseOnLowPowerDefault
     property int cfg_LowBatteryPercent
@@ -62,9 +60,7 @@ ColumnLayout {
     QQC2.Label {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: "NASA Roman Space Telescope first images. The picture spans all screens, zooms in "
-            + "slowly, then tours the image. A new pick downloads in the background "
-            + "and streams from NASA until it's on disk."
+        text: "NASA Roman Space Telescope first images. A new pick downloads in the background."
     }
 
     RowLayout {
@@ -72,7 +68,7 @@ ColumnLayout {
         QQC2.Label { text: "When idle:" }
         QQC2.ComboBox {
             id: modeBox
-            model: ["Zoom in, then tour the image", "Spin about the image centre", "Keep still"]
+            model: ["Zoom in, then tour", "Spin", "Keep still"]
             currentIndex: page.cfg_KeepStill ? 2 : page.cfg_IdleMode
             onActivated: index => {
                 page.cfg_KeepStill = index === 2;
@@ -105,12 +101,6 @@ ColumnLayout {
             textFromValue: (v, locale) => (v / 10).toFixed(1) + "×"
             valueFromText: (text, locale) => Math.round((parseFloat(text) || 1) * 10)
         }
-        QQC2.Label {
-            Layout.fillWidth: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            text: "past the widest view that turns without showing the image's edge (1.0× = widest)."
-        }
     }
 
     QQC2.Label {
@@ -118,8 +108,7 @@ ColumnLayout {
         visible: page.cfg_KeepStill
         opacity: 0.7
         wrapMode: Text.WordWrap
-        text: "The picture stays exactly as it is. Scroll or drag on the empty desktop to choose the view; "
-            + "it's kept after unlocking, logging in and restarting Plasma."
+        text: "Scroll or drag the desktop to choose the view."
     }
 
     RowLayout {
@@ -149,19 +138,12 @@ ColumnLayout {
             }
             validator: RegularExpressionValidator { regularExpression: /\s*\d{1,3}([:.,]\d{0,2})?\s*(h)?\s*/ }
         }
-        QQC2.Label {
-            Layout.fillWidth: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            text: "from the whole image to full detail, from login or a new pick (the tour follows). "
-                + "Applies to every screen."
-        }
     }
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         visible: !page.cfg_KeepStill
-        QQC2.Label { text: "Frame rate when not being scrolled or dragged:" }
+        QQC2.Label { text: "Frame rate:" }
         QQC2.ComboBox {
             id: fpsBox
             model: ["15 fps", "30 fps"]
@@ -172,21 +154,16 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: pauseBox
-        text: "Pause while a window is fullscreen on the main screen (a game, a video), downloads too"
+        text: "Pause during fullscreen or SteamVR"
         checked: page.cfg_PauseWhenFullscreen
         onToggled: page.cfg_PauseWhenFullscreen = checked
     }
 
-    QQC2.CheckBox {
-        text: "Hold still while SteamVR is running (downloads pause too)"
-        checked: page.cfg_PauseWhenSteamVR
-        onToggled: page.cfg_PauseWhenSteamVR = checked
-    }
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         QQC2.CheckBox {
             id: lowPowerBox
-            text: "Hold still when the battery is below"
+            text: "Pause when battery is below"
             checked: page.cfg_PauseOnLowPower
             onToggled: page.cfg_PauseOnLowPower = checked
         }
@@ -197,16 +174,16 @@ ColumnLayout {
             editable: true
             value: page.cfg_LowBatteryPercent
             onValueModified: page.cfg_LowBatteryPercent = value
-            textFromValue: (v, locale) => v + " %"
+            textFromValue: (v, locale) => v + "%"
             valueFromText: (text, locale) => parseInt(text) || 20
         }
-        QQC2.Label { text: "or power saver is on (downloads pause too)" }
+        QQC2.Label { text: "or power saver is on" }
     }
 
     QQC2.CheckBox {
         id: resumeBox
         visible: !page.cfg_KeepStill
-        text: "Carry on from where it was: after unlocking, logging in or restarting Plasma"
+        text: "Carry on where it left off after unlocking or logging in"
         checked: page.cfg_ResumeWhereLeft
         onToggled: page.cfg_ResumeWhereLeft = checked
     }
@@ -215,22 +192,22 @@ ColumnLayout {
         id: resetBox
         visible: !page.cfg_KeepStill
         enabled: !page.cfg_ResumeWhereLeft
-        text: "Start the zoom over each time the screen is unlocked"
+        text: "Restart the zoom after unlocking"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
     }
 
     Kirigami.Separator { Layout.fillWidth: true }
-    QQC2.Label { text: "Controls on the empty desktop"; font.bold: true }
+    QQC2.Label { text: "Desktop controls"; font.bold: true }
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
-        QQC2.Label { text: "Move the picture by dragging with:" }
+        QQC2.Label { text: "Drag with:" }
         QQC2.ComboBox {
             id: dragButtonBox
             textRole: "text"; valueRole: "value"
             model: [{ text: "Left button", value: Qt.LeftButton }, { text: "Middle button", value: Qt.MiddleButton },
-                    { text: "Right button", value: Qt.RightButton }, { text: "Nothing (off)", value: Qt.NoButton }]
+                    { text: "Right button", value: Qt.RightButton }, { text: "Off", value: Qt.NoButton }]
             currentIndex: model.findIndex(b => b.value === page.cfg_DragButton)
             onActivated: index => {
                 page.cfg_DragButton = model[index].value;
@@ -252,7 +229,7 @@ ColumnLayout {
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         QQC2.CheckBox {
-            text: "Zoom by scrolling, holding"
+            text: "Scroll to zoom, holding"
             checked: page.cfg_ScrollZoom
             onToggled: page.cfg_ScrollZoom = checked
         }
@@ -268,7 +245,7 @@ ColumnLayout {
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
-        QQC2.Label { text: "Freeze or unfreeze one screen's picture:" }
+        QQC2.Label { text: "Freeze all screens:" }
         KQuickControls.KeySequenceItem {
             id: freezeKeyItem
             modifierlessAllowed: true
@@ -281,7 +258,7 @@ ColumnLayout {
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         visible: !page.cfg_KeepStill
-        QQC2.Label { text: "After scrolling or dragging on the desktop, carry on zooming / touring after:" }
+        QQC2.Label { text: "Resume after scrolling or dragging:" }
         QQC2.SpinBox {
             id: holdBox
             from: 0; to: 3600; stepSize: 5

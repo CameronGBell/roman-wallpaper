@@ -81,14 +81,14 @@ screens and shows the same moment. It only reads tiles already on disk. Test wit
 `/usr/lib/kscreenlocker_greet --testing`.
 
 **After unlock:** locking pauses the desktop (black under the lock screen); unlocking replays the
-launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
-screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
+launch reveal and starts the zoom over from the whole image (untick "Restart the zoom
+after unlocking" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
-**Carry on where it was** (on by default, "Carry on from where it was"): unlocking carries on from the
+**Carry on where it was** (on by default, "Carry on where it left off after unlocking or logging in"): unlocking carries on from the
 view you locked at (the spin holds its angle while locked), and so do logging in and restarting Plasma:
 the view (centre, scale, spin angle) is saved in `LastView` just after you zoom or drag, on lock, on pause
 and every minute. Each screen keeps a copy and the newest one wins. Untick it to get the
-"Start the zoom over each time the screen is unlocked" behaviour back.
+"Restart the zoom after unlocking" behaviour back.
 
 **Screens coming and going:** a screen added (or woken from DPMS) extends the picture: every other
 screen keeps showing exactly what it showed, at the same scale. The view only moves or zooms out as far
@@ -96,19 +96,19 @@ as it must to keep the image's border off the new span.
 
 **Mouse on the empty desktop:** scrolling (wheel or touchpad) zooms around the pointer, a touchpad pinch
 zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
-All screens move together, down to full resolution. A few seconds after the last input ("carry on
-after", 5 s; 0 = hold until the next unlock) it carries on from where you left it: if you're at or past
+All screens move together, down to full resolution. A few seconds after the last input ("Resume after
+scrolling or dragging", 5 s; 0 = hold until the next unlock) it carries on from where you left it: if you're at or past
 the end zoom it tours from there, otherwise it keeps zooming in at the normal rate towards whatever is
 at the centre of the main screen, then tours. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
 
-**Changing the controls:** "Controls on the empty desktop" on the settings page sets the drag button and the key
+**Changing the controls:** "Desktop controls" on the settings page sets the drag button and the key
 held with it (`DragButton`, `DragModifier`), whether scrolling zooms and with which key (`ScrollZoom`,
 `ScrollModifier`), and the freeze key (`FreezeKey`). Right-drag needs a held key, because a plain right click
 opens the desktop menu; dragging with the plain middle button replaces the desktop's own middle click.
 With the plain left button free, a left drag draws the selection rectangle.
 
-**When idle:** "Zoom in, then tour" (the default) or "Spin about the image centre": the picture turns
+**When idle:** "Zoom in, then tour" (the default) or "Spin": the picture turns
 slowly (`SpinDegreesPerMinute`, 3°/min) about the centre of the image, zoomed so no border ever shows.
 Scrolling and dragging work in both; in spin mode the turn holds while you interact, then carries on
 about the image centre from your view.
@@ -122,13 +122,11 @@ restarting Plasma. Nothing is redrawn in between; the download carries on.
 3°/min). Tiles are created a few at a time, and while you zoom a coarser set is loaded (a quarter of the
 tiles), with the sharp one following as soon as the mouse rests.
 
-**Freeze one screen:** Space (`FreezeKey`) on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
-the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
-on a frozen screen.
+**Freeze:** Space (`FreezeKey`) on the empty desktop freezes the picture on every screen (a brief "Frozen" note);
+Space again and it carries on from where it stopped. Scrolling and dragging are off while it's frozen.
 
 **Low power:** with the battery below `LowBatteryPercent` (20%) or the power-saver profile on, every screen
-holds still and the download pauses, like the fullscreen pause ("Hold still when the battery is
-below ..."). A wireless mouse's battery doesn't count.
+holds still and the download pauses, like the fullscreen pause (`PauseOnLowPower`). A wireless mouse's battery doesn't count.
 
 **Spin start zoom:** spin mode starts `SpinStartZoom` (1.5x) past the widest view that can turn without
 showing the image's edge, so there's room to move rather than being pinned at that limit.
@@ -138,7 +136,7 @@ settings) every screen freezes and the background download is suspended; both ca
 Fullscreen on a side screen pauses nothing.
 
 **SteamVR:** while SteamVR is running (`vrserver`, checked every 5 s) every screen freezes the same way
-(`PauseWhenSteamVR`).
+(also `PauseWhenFullscreen`).
 
 **Launch reveal:** tiles load and fade in on a wave spreading out from the centre of all screens
 (`RevealSeconds`, `TileFadeMs`). Loads are queued nearest-first, in batches, because Qt's image loader
