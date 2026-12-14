@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.kde.kquickcontrols as KQuickControls
 import "catalog.js" as Catalog
 
 ColumnLayout {
@@ -17,10 +18,22 @@ ColumnLayout {
     property real cfg_ZoomHoursDefault
     property bool cfg_ResetZoomOnUnlock
     property bool cfg_ResetZoomOnUnlockDefault
+    property string cfg_FreezeKey
+    property string cfg_FreezeKeyDefault
+    property int cfg_DragButton
+    property int cfg_DragButtonDefault
+    property int cfg_DragModifier
+    property int cfg_DragModifierDefault
+    property bool cfg_ScrollZoom
+    property bool cfg_ScrollZoomDefault
+    property int cfg_ScrollModifier
+    property int cfg_ScrollModifierDefault
     property int cfg_ManualHoldSeconds
     property int cfg_ManualHoldSecondsDefault
     property int cfg_IdleMode
     property int cfg_IdleModeDefault
+    property bool cfg_KeepStill
+    property bool cfg_KeepStillDefault
     property real cfg_SpinDegreesPerMinute
     property real cfg_SpinDegreesPerMinuteDefault
     property int cfg_IdleFps
@@ -38,6 +51,12 @@ ColumnLayout {
     property real cfg_SpinStartZoom
     property real cfg_SpinStartZoomDefault
 
+    readonly property bool spinning: cfg_IdleMode === 1 && !cfg_KeepStill
+
+    readonly property var modifiers: [
+        { text: "no key", value: Qt.NoModifier }, { text: "Shift", value: Qt.ShiftModifier },
+        { text: "Ctrl", value: Qt.ControlModifier }, { text: "Alt", value: Qt.AltModifier }]
+
     spacing: Kirigami.Units.largeSpacing
 
     QQC2.Label {
@@ -53,14 +72,17 @@ ColumnLayout {
         QQC2.Label { text: "When idle:" }
         QQC2.ComboBox {
             id: modeBox
-            model: ["Zoom in, then tour the image", "Spin about the image centre"]
-            currentIndex: page.cfg_IdleMode
-            onActivated: index => page.cfg_IdleMode = index
+            model: ["Zoom in, then tour the image", "Spin about the image centre", "Keep still"]
+            currentIndex: page.cfg_KeepStill ? 2 : page.cfg_IdleMode
+            onActivated: index => {
+                page.cfg_KeepStill = index === 2;
+                if (index !== 2) page.cfg_IdleMode = index;    // Keep still holds the view of either mode
+            }
         }
-        QQC2.Label { text: "at"; visible: page.cfg_IdleMode === 1 }
+        QQC2.Label { text: "at"; visible: page.spinning }
         QQC2.SpinBox {
             id: spinSpeedBox
-            visible: page.cfg_IdleMode === 1
+            visible: page.spinning
             from: 1; to: 600; stepSize: 1          // tenths of a degree per minute
             editable: true
             value: Math.round(page.cfg_SpinDegreesPerMinute * 10)
@@ -72,7 +94,7 @@ ColumnLayout {
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
-        visible: page.cfg_IdleMode === 1
+        visible: page.spinning
         QQC2.Label { text: "Start zoomed in:" }
         QQC2.SpinBox {
             id: startZoomBox
@@ -91,8 +113,18 @@ ColumnLayout {
         }
     }
 
+    QQC2.Label {
+        Layout.fillWidth: true
+        visible: page.cfg_KeepStill
+        opacity: 0.7
+        wrapMode: Text.WordWrap
+        text: "The picture stays exactly as it is. Scroll or drag on the empty desktop to choose the view; "
+            + "it's kept after unlocking, logging in and restarting Plasma."
+    }
+
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
+        visible: !page.cfg_KeepStill
         enabled: page.cfg_IdleMode === 0
         QQC2.Label { text: "Zoom in over:" }
         QQC2.SpinBox {
@@ -128,6 +160,7 @@ ColumnLayout {
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
+        visible: !page.cfg_KeepStill
         QQC2.Label { text: "Frame rate when not being scrolled or dragged:" }
         QQC2.ComboBox {
             id: fpsBox
@@ -172,6 +205,7 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: resumeBox
+        visible: !page.cfg_KeepStill
         text: "Carry on from where it was: after unlocking, logging in or restarting Plasma"
         checked: page.cfg_ResumeWhereLeft
         onToggled: page.cfg_ResumeWhereLeft = checked
@@ -179,21 +213,74 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: resetBox
+        visible: !page.cfg_KeepStill
         enabled: !page.cfg_ResumeWhereLeft
         text: "Start the zoom over each time the screen is unlocked"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
     }
 
-    QQC2.Label {
-        Layout.fillWidth: true
-        opacity: 0.7
-        wrapMode: Text.WordWrap
-        text: "Press Space on the empty desktop to freeze that screen's picture; Space again lets it move."
+    Kirigami.Separator { Layout.fillWidth: true }
+    QQC2.Label { text: "Controls on the empty desktop"; font.bold: true }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "Move the picture by dragging with:" }
+        QQC2.ComboBox {
+            id: dragButtonBox
+            textRole: "text"; valueRole: "value"
+            model: [{ text: "Left button", value: Qt.LeftButton }, { text: "Middle button", value: Qt.MiddleButton },
+                    { text: "Right button", value: Qt.RightButton }, { text: "Nothing (off)", value: Qt.NoButton }]
+            currentIndex: model.findIndex(b => b.value === page.cfg_DragButton)
+            onActivated: index => {
+                page.cfg_DragButton = model[index].value;
+                if (page.cfg_DragButton === Qt.RightButton && page.cfg_DragModifier === Qt.NoModifier)
+                    page.cfg_DragModifier = Qt.ControlModifier;    // plain right click is the desktop's menu
+            }
+        }
+        QQC2.Label { text: "holding"; visible: page.cfg_DragButton !== Qt.NoButton }
+        QQC2.ComboBox {
+            id: dragModifierBox
+            visible: page.cfg_DragButton !== Qt.NoButton
+            textRole: "text"; valueRole: "value"
+            model: page.cfg_DragButton === Qt.RightButton ? page.modifiers.slice(1) : page.modifiers
+            currentIndex: model.findIndex(m => m.value === page.cfg_DragModifier)
+            onActivated: index => page.cfg_DragModifier = model[index].value
+        }
     }
 
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
+        QQC2.CheckBox {
+            text: "Zoom by scrolling, holding"
+            checked: page.cfg_ScrollZoom
+            onToggled: page.cfg_ScrollZoom = checked
+        }
+        QQC2.ComboBox {
+            id: scrollModifierBox
+            enabled: page.cfg_ScrollZoom
+            textRole: "text"; valueRole: "value"
+            model: page.modifiers
+            currentIndex: model.findIndex(m => m.value === page.cfg_ScrollModifier)
+            onActivated: index => page.cfg_ScrollModifier = model[index].value
+        }
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Label { text: "Freeze or unfreeze one screen's picture:" }
+        KQuickControls.KeySequenceItem {
+            id: freezeKeyItem
+            modifierlessAllowed: true
+            multiKeyShortcutsAllowed: false
+            keySequence: page.cfg_FreezeKey
+            onKeySequenceModified: page.cfg_FreezeKey = keySequence.toString()
+        }
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        visible: !page.cfg_KeepStill
         QQC2.Label { text: "After scrolling or dragging on the desktop, carry on zooming / touring after:" }
         QQC2.SpinBox {
             id: holdBox

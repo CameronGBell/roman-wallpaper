@@ -60,6 +60,10 @@
       <label>What the picture does on its own: 0 = zoom in, then tour; 1 = spin about the image centre</label>
       <default>0</default>
     </entry>
+    <entry name="KeepStill" type="Bool">
+      <label>Keep the picture still: it only moves when scrolled or dragged, and stays there (overrides IdleMode)</label>
+      <default>false</default>
+    </entry>
     <entry name="SpinDegreesPerMinute" type="Double">
       <label>Spin mode: turning speed in degrees per minute</label>
       <default>3</default>
@@ -71,6 +75,26 @@
     <entry name="PauseWhenFullscreen" type="Bool">
       <label>Freeze the animation and pause downloads while a window (a game, a video) is fullscreen on KDE's main screen</label>
       <default>true</default>
+    </entry>
+    <entry name="FreezeKey" type="String">
+      <label>Key that freezes / unfreezes the picture on the screen whose desktop has the focus, e.g. Space or Ctrl+F (empty = none)</label>
+      <default>Space</default>
+    </entry>
+    <entry name="DragButton" type="Int">
+      <label>Mouse button that drags the picture (Qt::MouseButton: 1 = left, 2 = right, 4 = middle; 0 = none). Right needs a DragModifier: alone it opens the desktop menu</label>
+      <default>1</default>
+    </entry>
+    <entry name="DragModifier" type="Int">
+      <label>Key held while dragging (Qt::KeyboardModifier: 0 = none, 33554432 = Shift, 67108864 = Ctrl, 134217728 = Alt)</label>
+      <default>0</default>
+    </entry>
+    <entry name="ScrollZoom" type="Bool">
+      <label>Scrolling on the empty desktop zooms the picture</label>
+      <default>true</default>
+    </entry>
+    <entry name="ScrollModifier" type="Int">
+      <label>Key held while scrolling to zoom (values as for DragModifier)</label>
+      <default>0</default>
     </entry>
     <entry name="ManualHoldSeconds" type="Int">
       <label>After zooming or dragging on the desktop, seconds without input before the zoom / tour carries on from there (0 = until unlock)</label>

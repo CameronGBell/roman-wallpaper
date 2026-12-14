@@ -1,12 +1,13 @@
 // Invisible layer the wallpaper inserts into the desktop containment, inside the folder view's
 // loader: above the folder view, below the widgets (so widgets keep all their input).
-//   mouse wheel            zoom around the pointer
+//   mouse wheel            zoom around the pointer (ScrollZoom, ScrollModifier)
 //   touchpad scroll        zoom (same as the wheel)
 //   touchpad pinch         zoom
-//   left drag on empty     pan (Shift/Ctrl drag still draws the folder view's selection rectangle)
-//   Space                  freeze this screen's picture until Space again (others carry on)
-// Everything else (right/middle click, presses on icons, modified presses) passes through to the
-// desktop. A plain left click clears the icon selection, and press-and-hold still enters edit mode.
+//   left drag on empty     pan (DragButton, DragModifier)
+//   Space                  freeze this screen's picture until pressed again (FreezeKey; others carry on)
+// Everything else (other buttons, presses on icons, other modifiers) passes through to the desktop,
+// so e.g. Shift/Ctrl drag still draws the folder view's selection rectangle. A plain left click
+// clears the icon selection, and press-and-hold still enters edit mode.
 // A MouseArea is used rather than pointer handlers: handlers are offered every press under the
 // pointer, even ones a widget on top will take, and they starve the folder view of presses. The
 // one handler (touchpad pinch) sits on a child item, where it doesn't block clicks.
@@ -23,7 +24,17 @@ MouseArea {
                                     ? folderLoader.view.view : null
     readonly property bool live: !!wallpaper && !wallpaper.locked && !wallpaper.frozenView
 
-    acceptedButtons: Qt.LeftButton
+    readonly property var cfg: wallpaper ? wallpaper.configuration : null
+    readonly property int dragButton: cfg ? cfg.DragButton : Qt.LeftButton
+    readonly property int dragModifier: cfg ? cfg.DragModifier : Qt.NoModifier
+    readonly property bool plainLeft: dragButton === Qt.LeftButton && dragModifier === Qt.NoModifier
+    // exactly this modifier held (the keypad counts as one in Qt, so mask)
+    function held(modifiers, wanted) {
+        return (modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) === wanted;
+    }
+
+    // a plain right press always belongs to the desktop's menu
+    acceptedButtons: dragButton === Qt.RightButton && dragModifier === Qt.NoModifier ? Qt.NoButton : dragButton
     hoverEnabled: false
     preventStealing: true
 
@@ -45,7 +56,7 @@ MouseArea {
     }
 
     onPressed: mouse => {
-        if (!live || mouse.modifiers !== Qt.NoModifier || overIcon() || overWidget(mouse.x, mouse.y)) {
+        if (!live || !held(mouse.modifiers, dragModifier) || overIcon() || overWidget(mouse.x, mouse.y)) {
             mouse.accepted = false;      // folder view / desktop handles it
             return;
         }
@@ -62,25 +73,28 @@ MouseArea {
     }
     onReleased: mouse => {
         cursorShape = Qt.ArrowCursor;
-        if (!dragged && folderLoader && folderLoader.model && folderLoader.model.clearSelection)
+        if (plainLeft && !dragged && folderLoader && folderLoader.model && folderLoader.model.clearSelection)
             folderLoader.model.clearSelection();
     }
     onPressAndHold: mouse => {
         // the desktop's own press-and-hold: enter edit mode when the layout allows it
         const layout = folderLoader ? folderLoader.parent : null;
-        if (!dragged && layout && ("editMode" in layout) && layout.editModeCondition === 2 /* AfterPressAndHold */)
+        if (plainLeft && !dragged && layout && ("editMode" in layout) && layout.editModeCondition === 2 /* AfterPressAndHold */)
             layout.editMode = true;
     }
     onCanceled: cursorShape = Qt.ArrowCursor
 
     onWheel: wheel => {
-        if (!live || wheel.modifiers !== Qt.NoModifier || overWidget(wheel.x, wheel.y)) {
+        if (!live || !cfg.ScrollZoom || !held(wheel.modifiers, cfg.ScrollModifier) || overWidget(wheel.x, wheel.y)) {
             wheel.accepted = false;
             return;
         }
-        // Scrolling always zooms. Mice on Wayland report pixelDelta too, so it can't tell a touchpad
+        // Mice on Wayland report pixelDelta too, so it can't tell a touchpad
         // apart; angleDelta is in 1/8 degree, 120 per notch, fractional for hi-res wheels/touchpads.
-        const steps = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y / 120 : wheel.pixelDelta.y / 60;
+        // Qt turns Alt + scroll sideways.
+        const side = cfg.ScrollModifier === Qt.AltModifier && wheel.angleDelta.y === 0;
+        const angle = side ? wheel.angleDelta.x : wheel.angleDelta.y;
+        const steps = angle !== 0 ? angle / 120 : (side ? wheel.pixelDelta.x : wheel.pixelDelta.y) / 60;
         if (steps === 0) { wheel.accepted = false; return; }
         const c = wallpaper.canvasPoint(ov, wheel.x, wheel.y);
         wallpaper.zoomAt(c.x, c.y, Math.pow(1.2, steps));
@@ -88,11 +102,11 @@ MouseArea {
     }
 
     // A window shortcut: each screen's desktop is its own window, so it freezes just that screen.
-    // Text fields (a widget's, an icon being renamed) take Space first, as typing.
+    // Text fields (a widget's, an icon being renamed) take plain keys first, as typing.
     Shortcut {
-        sequence: "Space"
+        sequence: ov.cfg ? ov.cfg.FreezeKey : ""
         context: Qt.WindowShortcut
-        enabled: !!ov.wallpaper && !ov.wallpaper.locked
+        enabled: !!ov.wallpaper && ov.cfg.FreezeKey !== "" && !ov.wallpaper.locked
         onActivated: ov.wallpaper.toggleFreeze()
     }
 

@@ -29,14 +29,23 @@ function unlisten(f) {
 // ---- pause while a fullscreen window (a game, a video) is open on any screen ----
 // Each screen votes; the animation clock stops while any vote is true and resumes where it was.
 var votes = {};
-var pauses = [];        // [startMs, endMs or null] of each pause
+var pauses = [];        // [startMs, endMs or null] of each time the clock was stopped
 function setVote(screen, v) {
     const was = isPaused();
     votes[screen] = v;
-    const now = isPaused();
-    if (now && !was) pauses.push([Date.now(), null]);
-    if (!now && was) pauses[pauses.length - 1][1] = Date.now();
-    return now !== was;
+    updateClock();
+    return isPaused() !== was;
+}
+// KeepStill stops the clock too, but isn't a vote: downloads carry on. null = no screen has loaded yet
+var still = null;
+function getStill() { return still; }
+function setStill(s) { still = s; updateClock(); }
+function updateClock() {
+    const stop = isPaused() || still === true;
+    const last = pauses.length ? pauses[pauses.length - 1] : null;
+    const stopped = !!last && last[1] === null;
+    if (stop && !stopped) pauses.push([Date.now(), null]);
+    if (!stop && stopped) last[1] = Date.now();
 }
 function isPaused() {
     for (const k in votes) if (votes[k]) return true;

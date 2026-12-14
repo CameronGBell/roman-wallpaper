@@ -15,6 +15,7 @@
 
     On the empty desktop scrolling / pinching zooms and dragging pans (InputOverlay.qml); the view is
     shared by all screens, and ManualHoldSeconds after the last input the timeline carries on from it.
+    With KeepStill the timeline's clock is stopped, so the view only changes by hand.
 
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
@@ -159,9 +160,15 @@ WallpaperItem {
     readonly property var sharedKeys: ["IdleMode", "SpinDegreesPerMinute", "IdleFps", "PauseWhenFullscreen",
                                        "ManualHoldSeconds", "ResetZoomOnUnlock", "ZoomHours", "PanSpeed",
                                        "EndImagePxPerPhysicalPx", "ResumeWhereLeft", "PauseOnLowPower", "PauseWhenSteamVR",
-                                       "LowBatteryPercent", "SpinStartZoom"]
+                                       "LowBatteryPercent", "SpinStartZoom", "KeepStill"]
     readonly property string sharedValues: JSON.stringify(sharedKeys.map(k => root.configuration[k]))
-    onSharedValuesChanged: if (ready) { propagate(sharedKeys); replanDownload.restart(); }
+    onSharedValuesChanged: if (ready) { propagateSoon.restart(); replanDownload.restart(); }
+    readonly property var inputKeys: ["FreezeKey", "DragButton", "DragModifier", "ScrollZoom", "ScrollModifier"]
+    readonly property string inputValues: JSON.stringify(inputKeys.map(k => root.configuration[k]))
+    onInputValuesChanged: if (ready) propagateSoon.restart()
+    // Settings applied together arrive one by one: wait for the last, or the old values of the rest
+    // would be written back over the new ones.
+    Timer { id: propagateSoon; interval: 100; onTriggered: root.propagate(root.sharedKeys.concat(root.inputKeys)) }
     onSpinModeChanged: {
         // Also fires while a screen loads (the setting goes from its default to the saved value), which
         // must not reset the view the other screens already show.
@@ -172,6 +179,17 @@ WallpaperItem {
         Shared.setResume(null);
         Shared.setSpin(0, Date.now());
         tick();
+    }
+    // KeepStill: stop the animation clock where it is. Scrolling and dragging still move the view.
+    readonly property bool still: root.configuration.KeepStill
+    onStillChanged: {
+        if (!ready)
+            return;
+        Shared.setStill(still);
+        Shared.notify();
+        tick();
+        saveSoon.restart();
+        lockSync.restart();
     }
     readonly property real zoomHours: root.configuration.ZoomHours
     onZoomHoursChanged: {
@@ -195,7 +213,7 @@ WallpaperItem {
                    ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
                    ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs],
                    ["IdleMode", c.IdleMode], ["SpinDegreesPerMinute", c.SpinDegreesPerMinute],
-                   ["IdleFps", c.IdleFps]];
+                   ["IdleFps", c.IdleFps], ["KeepStill", still], ["LastView", still ? c.LastView : ""]];
         const key = JSON.stringify(v);
         if (key === lastLockSync)
             return;
@@ -220,6 +238,8 @@ WallpaperItem {
     // pause and just after the mouse moved it, as its centre, its scale (image px per logical px), the
     // spin angle, the span it was seen in (r) and the time (t). Each screen keeps a copy; on load the
     // newest one wins, so a screen that was unplugged for a while can't bring back an old view.
+    // A still picture always comes back as it was left.
+    readonly property bool resumes: root.configuration.ResumeWhereLeft || still
     function viewState() {
         const v = liveView();
         return { imageId: image.id, cx: Math.round(v.cx), cy: Math.round(v.cy), s: v.vw / canvas.width,
@@ -227,7 +247,7 @@ WallpaperItem {
                  r: [canvas.x, canvas.y, canvas.width, canvas.height] };
     }
     function saveView() {
-        if (!ready || isGreeter || !root.configuration.ResumeWhereLeft || shownId === "" || canvas.width <= 0)
+        if (!ready || isGreeter || !resumes || shownId === "" || canvas.width <= 0)
             return;
         if (Shared.getPending() && !Shared.getHeld())
             return;                     // just restored, and the screens may still be settling
@@ -236,10 +256,11 @@ WallpaperItem {
         root.configuration.LastView = JSON.stringify(st);
         if (typeof root.configuration.writeConfig === "function")
             root.configuration.writeConfig();    // to disk now, not at Plasma's next save
+        if (still) lockSync.restart();           // the lock screen shows this view
     }
     Timer {
         interval: 60000; repeat: true
-        running: !root.isGreeter && !root.locked && !root.paused
+        running: !root.isGreeter && !root.locked && !root.paused && !root.still
         onTriggered: root.saveView()
     }
     Timer { id: saveSoon; interval: 1500; onTriggered: if (!root.locked) root.saveView() }
@@ -256,7 +277,7 @@ WallpaperItem {
         Shared.setResume(makeResume({ imageId: st.imageId, cx: v.cx, cy: v.cy, vw: clamp(v.vw, vMin, vMax) }));
     }
     function restoreLastView() {
-        if (isGreeter || !root.configuration.ResumeWhereLeft)
+        if (isGreeter ? !still : !resumes)
             return;
         let s = null;
         try { s = JSON.parse(root.configuration.LastView || "null"); } catch (e) { s = null; }
@@ -273,7 +294,7 @@ WallpaperItem {
     property bool locked: false
     function lockedNow() {
         // ResumeWhereLeft: the first screen to see the lock records the view and stops the spin's clock
-        if (!locked && root.configuration.ResumeWhereLeft && !Shared.getHeld() && shownId !== "") {
+        if (!locked && resumes && !Shared.getHeld() && shownId !== "") {
             const p = Shared.getPending(), st = viewState();
             // locked again before the screens settled: keep the view as it was saved
             Shared.setHeld(p ? Object.assign({}, p, { a: st.a, t: st.t }) : st);
@@ -291,7 +312,7 @@ WallpaperItem {
         if (!locked)
             lockedNow();   // missed the lock signal: start from black anyway
         locked = false;
-        if (root.configuration.ResumeWhereLeft) {
+        if (resumes) {
             const h = Shared.getHeld();          // the first screen to unlock hands it over for all
             if (h) {
                 Shared.setHeld(null);
@@ -328,6 +349,7 @@ WallpaperItem {
         startDownload();
         if (!first)
             propagate(["ImageId", "StartedAt"]);
+        if (still) saveSoon.restart();
         lockSync.restart();
         tick();
     }
@@ -519,7 +541,7 @@ WallpaperItem {
         waveCy = canvas.height / 2;
         waveReach = Math.max(1, Math.hypot(canvas.width, canvas.height) / 2);
         const pending = Shared.getPending();
-        if (carry && !isGreeter && pending && pending.imageId === image.id && (!prev || prev.key !== key)) {
+        if (carry && pending && pending.imageId === image.id && (!prev || prev.key !== key)) {
             applyState(pending);
             Shared.notify();
         } else if (carried) {
@@ -774,7 +796,7 @@ WallpaperItem {
     }
     onLowPowerChanged: votePause()
 
-    // ---- Space on the empty desktop freezes this screen alone, until Space again ----------------------
+    // ---- FreezeKey on the empty desktop freezes this screen alone, until pressed again -----------------
     property var frozenView: null     // {v: view, a: spin angle, rect: the canvas it was taken in}
     function toggleFreeze() {
         if (frozenView) {
@@ -933,7 +955,7 @@ WallpaperItem {
 
     // Every frame while the mouse is moving the view. On its own at most IdleFps, and in spin mode only
     // as often as the turn moves this screen's farthest corner about 1/6 of a pixel: a slow turn looks
-    // the same at 12 fps as at 30. Nothing runs while locked or paused.
+    // the same at 12 fps as at 30. Nothing runs while locked, paused or kept still.
     property real spinReach: 0         // farthest corner from the spin's centre, physical px
     readonly property real idleFps: {
         const top = Math.max(1, root.configuration.IdleFps);
@@ -944,7 +966,7 @@ WallpaperItem {
     property real lastTickMs: 0
     FrameAnimation {
         id: frameDriver
-        running: !root.locked && !root.frozenView && root.shownId !== "" && (root.moving || !root.paused)
+        running: !root.locked && !root.frozenView && root.shownId !== "" && (root.moving || !(root.paused || root.still))
         onTriggered: {
             const now = Date.now();
             if (root.moving || now - root.lastTickMs >= 1000 / root.idleFps - 4) {
@@ -1022,7 +1044,7 @@ WallpaperItem {
         }
     }
 
-    // brief "Frozen" note when Space freezes this screen (nothing when it moves again)
+    // brief "Frozen" note when FreezeKey freezes this screen (nothing when it moves again)
     Rectangle {
         id: freezeNote
         function show(t) { noteText.text = t; noteAnim.restart(); }
@@ -1047,6 +1069,10 @@ WallpaperItem {
     Component.onCompleted: {
         root.loading = true;
         updateCanvas(false);
+        // a screen coming back may have missed a change of KeepStill: go by the others
+        if (!isGreeter && Shared.getStill() !== null && Shared.getStill() !== still)
+            root.configuration.KeepStill = Shared.getStill();
+        Shared.setStill(still);
         if (Shared.getSpin().since === null && !Shared.getManual())
             Shared.setSpin(0, Date.now());              // spin mode turns from load
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))

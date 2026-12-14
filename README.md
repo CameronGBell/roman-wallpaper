@@ -102,17 +102,27 @@ the end zoom it tours from there, otherwise it keeps zooming in at the normal ra
 at the centre of the main screen, then tours. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
 
+**Changing the controls:** "Controls on the empty desktop" on the settings page sets the drag button and the key
+held with it (`DragButton`, `DragModifier`), whether scrolling zooms and with which key (`ScrollZoom`,
+`ScrollModifier`), and the freeze key (`FreezeKey`). Right-drag needs a held key, because a plain right click
+opens the desktop menu; dragging with the plain middle button replaces the desktop's own middle click.
+With the plain left button free, a left drag draws the selection rectangle.
+
 **When idle:** "Zoom in, then tour" (the default) or "Spin about the image centre": the picture turns
 slowly (`SpinDegreesPerMinute`, 3°/min) about the centre of the image, zoomed so no border ever shows.
 Scrolling and dragging work in both; in spin mode the turn holds while you interact, then carries on
 about the image centre from your view.
+
+**Keep still:** the third "When idle" choice (`KeepStill`) stops the picture where it is, spin angle included.
+Scrolling and dragging still work and the view stays where you leave it, also after unlocking, logging in and
+restarting Plasma. Nothing is redrawn in between; the download carries on.
 
 **Smoothness and cost:** the view moves every frame while you scroll or drag, and on its own at up to
 `IdleFps` (15 or 30). Spin mode only updates as often as the turn is visible (about 12 to 15 a second at
 3°/min). Tiles are created a few at a time, and while you zoom a coarser set is loaded (a quarter of the
 tiles), with the sharp one following as soon as the mouse rests.
 
-**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
+**Freeze one screen:** Space (`FreezeKey`) on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
 the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
 on a frozen screen.
 
@@ -171,5 +181,5 @@ previous wallpaper. It renders the picture, then uses sudo to copy the small `ro
 
 All in `plugin/contents/config/main.xml`. Change one per desktop with plasmashell scripting, e.g.
 `d.currentConfigGroup = ['Wallpaper','roman.galactic','General']; d.writeConfig('PanSpeed', 5)`.
-ImageId, IdleMode, SpinDegreesPerMinute, ZoomHours, IdleFps, PauseWhenFullscreen, ResetZoomOnUnlock and
-ManualHoldSeconds (all on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
+ImageId, IdleMode, KeepStill, SpinDegreesPerMinute, ZoomHours, IdleFps, PauseWhenFullscreen, ResetZoomOnUnlock and
+ManualHoldSeconds, FreezeKey, DragButton, DragModifier, ScrollZoom, ScrollModifier (all on the settings page), EndImagePxPerPhysicalPx, PanSpeed, PanDownloadHours, RevealSeconds, TileFadeMs, TimeOffsetHours, TileRoot.
