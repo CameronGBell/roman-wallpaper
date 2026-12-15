@@ -57,12 +57,6 @@ ColumnLayout {
 
     spacing: Kirigami.Units.largeSpacing
 
-    QQC2.Label {
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        text: "NASA Roman Space Telescope first images. A new pick downloads in the background."
-    }
-
     RowLayout {
         spacing: Kirigami.Units.smallSpacing
         QQC2.Label { text: "When idle:" }
