@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish a release that paru picks up: ./release.sh VERSION   (e.g. 1.8)
 # Commit your changes on main first. This sets the version in packaging/, commits,
-# tags vVERSION, pushes, and creates the GitHub release.
+# tags vVERSION, pushes, and creates the GitHub release with the Debian/Ubuntu .debs attached.
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 ver="${1:-}"
@@ -21,4 +21,5 @@ git add packaging/.SRCINFO
 git diff --cached --quiet || git commit -qm "Release $ver"
 git tag -a "v$ver" -m "Release $ver"
 git push --atomic origin main "v$ver"
-gh release create "v$ver" --verify-tag --title "v$ver" --generate-notes
+mapfile -t debs < <(scripts/build-deb.sh "v$ver")
+gh release create "v$ver" --verify-tag --title "v$ver" --generate-notes "${debs[@]}"

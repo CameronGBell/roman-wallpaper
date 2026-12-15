@@ -1,6 +1,7 @@
 // Roman Galactic Centre: NASA Roman first images as a live, deep-zooming wallpaper across all monitors.
-// The extension stays enabled on the lock screen (session mode unlock-dialog) only to keep showing the
-// picture there: while locked it draws nothing new, takes no input and holds the moment of locking.
+// The extension stays enabled while the screen is locked (session mode unlock-dialog) so the view,
+// the pause and the download carry on across a lock. The lock screen itself shows GNOME's own
+// background; while locked the extension draws nothing new and takes no input.
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {Wallpaper} from './wallpaper.js';

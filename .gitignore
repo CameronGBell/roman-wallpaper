@@ -8,12 +8,8 @@ previews/
 __pycache__/
 previous-wallpapers.json
 dist/
-login/.picture-id
-login/plugin/contents/images/
 packaging/*
 !packaging/PKGBUILD
 !packaging/.SRCINFO
 !packaging/*.install
 gnome/*/schemas/gschemas.compiled
-gnome/login/picture.jpg
-gnome/login/.picture-id

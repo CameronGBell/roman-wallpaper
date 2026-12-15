@@ -1,6 +1,5 @@
 // Counts the fullscreen windows (games, video) on this wallpaper's screen.
-// Loaded through a Loader so the wallpaper still works where the task manager isn't available
-// (the lock screen).
+// Loaded through a Loader so the wallpaper still works where the task manager isn't available.
 import QtQuick
 import org.kde.taskmanager as TaskManager
 

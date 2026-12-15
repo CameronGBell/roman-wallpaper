@@ -321,9 +321,6 @@ export class Wallpaper {
         case 'low-battery-percent':
             this.watchers.revote();
             break;
-        case 'lock-screen':
-            this.backgrounds.refresh();
-            return;
         case 'last-view':
         case 'started-at':
             break;
@@ -749,8 +746,8 @@ export class Wallpaper {
         console.log('roman-galactic: carrying on from the saved view');
     }
 
-    // ---- lock screen -------------------------------------------------------------------------------
-    // Locking holds the view (the lock screen shows that moment); unlocking replays the launch reveal
+    // ---- locking ----------------------------------------------------------------------------------
+    // Locking holds the view; unlocking replays the launch reveal
     // and carries on from it, or (reset-zoom-on-unlock) restarts the zoom.
     lockedNow() {
         if (!this.locked && this.resumes && !this.held && this.shownId !== '') {
@@ -764,7 +761,7 @@ export class Wallpaper {
             this.saveView();
         }
         this.locked = true;
-        this._tickedLocked = true;     // keep showing the last frame: the lock screen shows it
+        this._tickedLocked = true;     // draw nothing new while locked
         this.input?.cancel();
         this._updateDriver();
     }
@@ -884,7 +881,7 @@ export class Wallpaper {
         if (this._destroyed || this.canvas.width <= 0 || this.shownId === '' || this.views.length === 0)
             return;
         if (this.locked && this._tickedLocked)
-            return;     // the lock screen shows the moment of locking
+            return;     // nothing new is drawn while locked
         this._tickedLocked = this.locked;
         const h = this.locked ? this.held : null;
         const v = h && h.imageId === this.image.id && h.s > 0

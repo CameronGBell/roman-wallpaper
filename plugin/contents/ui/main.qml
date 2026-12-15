@@ -9,9 +9,8 @@
     zoom over ZoomHours, ending centred on the image's focus point, then pan slowly on a
     Lissajous path that tours the whole image.
 
-    The same plugin can be the lock screen wallpaper: there it reads the desktop's clock and settings
-    (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
-    pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
+    Locking pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts
+    the zoom.
 
     On the empty desktop scrolling / pinching zooms and dragging pans (InputOverlay.qml); the view is
     shared by all screens, and ManualHoldSeconds after the last input the timeline carries on from it.
@@ -66,13 +65,10 @@ WallpaperItem {
         return [x, y];
     }
 
-    // kscreenlocker_greet runs this plugin when it's the lock screen wallpaper
-    readonly property bool isGreeter: Qt.application.name === "kscreenlocker_greet"
     property bool ready: false    // set once startup is done, so setting changes made later propagate
 
     // ---- clock -----------------------------------------------------------------------------
-    property real loginMs: isGreeter && root.configuration.SessionStartMs > 0 ? root.configuration.SessionStartMs
-                                                                             : Date.now()
+    property real loginMs: Date.now()
     property real resetMs: 0      // last unlock, when ResetZoomOnUnlock is on
     readonly property real clockStartMs: Math.max(loginMs, resetMs)
     function elapsedSec() {   // animation time: pauses (fullscreen windows) don't count
@@ -89,7 +85,6 @@ WallpaperItem {
                 if (secs > 0 && secs * 1000 <= Date.now())
                     root.loginMs = secs * 1000;
                 root.tick();
-                lockSync.restart();
             } else if (source === root.lockWatchCmd) {
                 disconnectSource(source);
                 const out = String(data["stdout"]);
@@ -113,8 +108,6 @@ WallpaperItem {
     // one copy per image however many screens ask.
     // restart: stop a running download first (its plan is out of date) and wait for its lock
     function startDownload(restart) {
-        if (isGreeter)
-            return;
         const script = decodeURIComponent(Qt.resolvedUrl("../code/get_image.py").toString().replace("file://", ""));
         const dir = tileRootPath + "/" + image.id;
         const ss = Qt.application.screens, scr = [];
@@ -140,8 +133,6 @@ WallpaperItem {
     // A setting changed in one screen's settings (the image, the zoom length) is copied to every
     // desktop, so the span stays one picture on one timeline.
     function propagate(keys) {
-        if (isGreeter)
-            return;
         const v = {};
         for (const k of keys)
             v[k] = k === "StartedAt" ? (root.configuration.StartedAt || Date.now()) : root.configuration[k];
@@ -189,40 +180,16 @@ WallpaperItem {
         Shared.notify();
         tick();
         saveSoon.restart();
-        lockSync.restart();
     }
     readonly property real zoomHours: root.configuration.ZoomHours
     onZoomHoursChanged: {
         if (!ready)
             return;
         replanDownload.restart();
-        lockSync.restart();
         tick();
     }
 
-    // ---- lock screen ----------------------------------------------------------------------------------
-    // Copy what the timeline depends on into the lock screen's settings for this plugin, so that if it
-    // is the lock screen wallpaper it shows the same image at the same moment. Harmless otherwise.
-    property string lastLockSync: ""
-    function syncLockScreen() {
-        if (isGreeter)
-            return;
-        const c = root.configuration;
-        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", clockStartMs],
-                   ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
-                   ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
-                   ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs],
-                   ["IdleMode", c.IdleMode], ["SpinDegreesPerMinute", c.SpinDegreesPerMinute],
-                   ["IdleFps", c.IdleFps], ["KeepStill", still], ["LastView", still ? c.LastView : ""]];
-        const key = JSON.stringify(v);
-        if (key === lastLockSync)
-            return;
-        lastLockSync = key;
-        shell.run(v.map(kv => "kwriteconfig6 --file kscreenlockerrc --group Greeter --group Wallpaper "
-                              + "--group roman.galactic --group General --key " + kv[0] + " " + q(kv[1])).join(" && "));
-    }
-    Timer { id: lockSync; interval: 3000; onTriggered: root.syncLockScreen() }
-
+    // ---- locking ------------------------------------------------------------------------------------
     // Watch org.freedesktop.ScreenSaver.ActiveChanged: the command prints "locked" or "unlocked" at the
     // next change and exits (or gives up after 6 h); it's re-armed each time. Locking pauses the view
     // with the screen black; unlocking replays the launch reveal.
@@ -232,7 +199,7 @@ WallpaperItem {
         + "while read -r l <&3; do case $l in *'boolean true'*) echo locked; break;; "
         + "*'boolean false'*) echo unlocked; break;; esac; done; kill $p 2>/dev/null")
         + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
-    Timer { id: lockWatchRearm; interval: 500; onTriggered: if (!root.isGreeter) shell.run(root.lockWatchCmd) }
+    Timer { id: lockWatchRearm; interval: 500; onTriggered: shell.run(root.lockWatchCmd) }
 
     // ResumeWhereLeft across logins and Plasma restarts: the view is saved every minute, on lock, on
     // pause and just after the mouse moved it, as its centre, its scale (image px per logical px), the
@@ -247,7 +214,7 @@ WallpaperItem {
                  r: [canvas.x, canvas.y, canvas.width, canvas.height] };
     }
     function saveView() {
-        if (!ready || isGreeter || !resumes || shownId === "" || canvas.width <= 0)
+        if (!ready || !resumes || shownId === "" || canvas.width <= 0)
             return;
         if (Shared.getPending() && !Shared.getHeld())
             return;                     // just restored, and the screens may still be settling
@@ -256,11 +223,10 @@ WallpaperItem {
         root.configuration.LastView = JSON.stringify(st);
         if (typeof root.configuration.writeConfig === "function")
             root.configuration.writeConfig();    // to disk now, not at Plasma's next save
-        if (still) lockSync.restart();           // the lock screen shows this view
     }
     Timer {
         interval: 60000; repeat: true
-        running: !root.isGreeter && !root.locked && !root.paused && !root.still
+        running: !root.locked && !root.paused && !root.still
         onTriggered: root.saveView()
     }
     Timer { id: saveSoon; interval: 1500; onTriggered: if (!root.locked) root.saveView() }
@@ -277,7 +243,7 @@ WallpaperItem {
         Shared.setResume(makeResume({ imageId: st.imageId, cx: v.cx, cy: v.cy, vw: clamp(v.vw, vMin, vMax) }));
     }
     function restoreLastView() {
-        if (isGreeter ? !still : !resumes)
+        if (!resumes)
             return;
         let s = null;
         try { s = JSON.parse(root.configuration.LastView || "null"); } catch (e) { s = null; }
@@ -328,7 +294,6 @@ WallpaperItem {
             Shared.setManual(null);
             Shared.setResume(null);
             Shared.notify();
-            lockSync.restart();     // the next lock screen shows the same moment
         }
         startReveal();
         tick();
@@ -350,7 +315,6 @@ WallpaperItem {
         if (!first)
             propagate(["ImageId", "StartedAt"]);
         if (still) saveSoon.restart();
-        lockSync.restart();
         tick();
     }
 
@@ -468,8 +432,8 @@ WallpaperItem {
         return { cx: ox + vw / 2, cy: oy + vh / 2, vw: vw, vh: vh, zooming: v.zooming };
     }
     // The main screen is KDE's (System Settings > Display): Plasma numbers the desktops in KDE's screen
-    // order, so it's the one on screen 0. The lock screen can't see that and takes the screen with
-    // the most physical pixels.
+    // order, so it's the one on screen 0. Until that screen reports in, the one with the most physical
+    // pixels stands in.
     readonly property Item containmentItem: {
         let p = root.parent;
         while (p && !("wallpaper" in p && "plasmoid" in p)) p = p.parent;
@@ -478,12 +442,12 @@ WallpaperItem {
     // This desktop's monitor. Plasma's own geometry: Screen isn't reliable everywhere (inside
     // FullscreenWatch's task model it gave the first monitor on every desktop).
     readonly property rect here: {
-        const g = isGreeter ? null : containmentItem?.plasmoid?.screenGeometry;
+        const g = containmentItem?.plasmoid?.screenGeometry;
         return g && g.width > 0 ? Qt.rect(g.x, g.y, g.width, g.height)
                                 : Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height);
     }
     onHereChanged: tick()
-    readonly property bool onMainScreen: !isGreeter && containmentItem?.plasmoid?.screen === 0
+    readonly property bool onMainScreen: containmentItem?.plasmoid?.screen === 0
     readonly property string mainPos: onMainScreen ? here.x + "," + here.y : ""
     onMainPosChanged: publishMain()
     function publishMain() {
@@ -526,13 +490,13 @@ WallpaperItem {
         const rect = Qt.rect(x0, y0, x1 - x0, y1 - y0);
         const prev = Shared.getCanvas();
         let carried = null;
-        if (carry && prev && prev.key !== key && shownId !== "" && !isGreeter
+        if (carry && prev && prev.key !== key && shownId !== ""
                 && prev.rect.width > 0 && rect.width > 0) {
             canvas = prev.rect;               // the shared view is still in the old span's terms
             carried = moveView(liveView(), prev.rect, rect);
         }
         canvas = rect;
-        if (carry && !isGreeter)
+        if (carry)
             Shared.setCanvas({ key: key, rect: rect });
         maxDpr = d;
         updateMain();
@@ -746,7 +710,6 @@ WallpaperItem {
     readonly property int fullscreenHere: fullscreenWatch.item ? fullscreenWatch.item.fullscreenHere : 0
     onFullscreenHereChanged: votePause()
     function votePause() {
-        if (isGreeter) return;
         const v = root.configuration.PauseWhenFullscreen && onMainScreen && fullscreenHere > 0;
         let changed = Shared.setVote(voteKey, v);
         changed = Shared.setVote("lowpower", lowPower) || changed;   // the same on every screen
@@ -769,8 +732,7 @@ WallpaperItem {
     readonly property string vrCheckCmd: "pgrep -x vrserver >/dev/null && echo 1 || echo 0"
         + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
     Timer {
-        interval: 5000; repeat: true; triggeredOnStart: true
-        running: !root.isGreeter
+        interval: 5000; repeat: true; triggeredOnStart: true; running: true
         onTriggered: shell.run(root.vrCheckCmd)
     }
 
@@ -778,10 +740,10 @@ WallpaperItem {
     P5Support.DataSource {
         id: power
         engine: "powermanagement"
-        connectedSources: root.isGreeter ? [] : ["Battery", "Power Profiles"]
+        connectedSources: ["Battery", "Power Profiles"]
     }
     readonly property bool lowPower: {
-        if (isGreeter || !root.configuration.PauseOnLowPower)
+        if (!root.configuration.PauseOnLowPower)
             return false;
         const b = power.data["Battery"], p = power.data["Power Profiles"];
         const saver = !!p && p["Current Profile"] === "power-saver";
@@ -847,7 +809,7 @@ WallpaperItem {
         return null;
     }
     function attachInput() {
-        if (isGreeter || inputOverlay)
+        if (inputOverlay)
             return;
         let top = root.parent;
         while (top && top.parent && !("wallpaperItem" in top) && !("wallpaper" in top)) top = top.parent;
@@ -972,10 +934,9 @@ WallpaperItem {
     Timer { id: settle; interval: 180; onTriggered: { root.moving = false; root.tick(); } }
 
 
-    // ---- fullscreen windows on this screen (not on the lock screen) -----------------------------------
+    // ---- fullscreen windows on this screen ----------------------------------------------------------
     Loader {
         id: fullscreenWatch
-        active: !root.isGreeter
         source: "FullscreenWatch.qml"
         onLoaded: item.screenRect = Qt.binding(() => root.here)
     }
@@ -1062,22 +1023,19 @@ WallpaperItem {
         root.loading = true;
         updateCanvas(false);
         // a screen coming back may have missed a change of KeepStill: go by the others
-        if (!isGreeter && Shared.getStill() !== null && Shared.getStill() !== still)
+        if (Shared.getStill() !== null && Shared.getStill() !== still)
             root.configuration.KeepStill = Shared.getStill();
         Shared.setStill(still);
         frozen = Shared.getFrozen();
         if (Shared.getSpin().since === null && !Shared.getManual())
             Shared.setSpin(0, Date.now());              // spin mode turns from load
-        if (!isGreeter || !(root.configuration.SessionStartMs > 0))
-            shell.run(loginCmd);
+        shell.run(loginCmd);
         restoreLastView();
         imageSwitched();
         screenCheck.restart();     // records the span in Shared, or carries the view over to it
-        if (!isGreeter) {
-            shell.run(lockWatchCmd);
-            Shared.listen(onSharedChanged);
-            attachInput();
-        }
+        shell.run(lockWatchCmd);
+        Shared.listen(onSharedChanged);
+        attachInput();
         ready = true;
     }
 }

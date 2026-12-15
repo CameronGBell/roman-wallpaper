@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Install or upgrade the Roman wallpaper GNOME Shell extension for the current user, and enable it.
 # Usage: ./install.sh [--link]
-# Installed with paru (roman-wallpaper-gnome), this is `roman-wallpaper-gnome-setup` (no --link there):
+# Installed as a package (roman-wallpaper-gnome), this is `roman-wallpaper-gnome-setup` (no --link there):
 # it removes any per-user copy, which would hide the packaged one, and enables the extension.
 #   --link   symlink ~/.local/share/gnome-shell/extensions/UUID to ./UUID instead of copying it
 #            (development: edits load at the next login)
-# Needs GNOME Shell 51, python3, flock (util-linux). Tiles download to ~/.local/share/roman-wallpaper/tiles.
+# Needs GNOME Shell 48 or later, python3, flock (util-linux). Tiles download to ~/.local/share/roman-wallpaper/tiles.
 set -euo pipefail
 HERE="$(cd "$(dirname "$(realpath "$0")")" && pwd)"
 UUID=roman-galactic@camerongbell.github.io
-SYSTEM=/usr/share/gnome-shell/extensions/$UUID     # where the Arch package puts it
+SYSTEM=/usr/share/gnome-shell/extensions/$UUID     # where the package puts it
 DEST="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$UUID"
 LINK=0
 for a in "$@"; do
@@ -26,7 +26,7 @@ for c in gnome-extensions glib-compile-schemas python3 flock; do command -v "$c"
 
 mkdir -p "$(dirname "$DEST")"
 if [ "$HERE" = /usr/share/roman-wallpaper/gnome ]; then
-    # Run from the Arch package: a per-user copy would hide the packaged extension, so drop it.
+    # Run from the package: a per-user copy would hide the packaged extension, so drop it.
     if [ -L "$DEST" ] || [ -e "$DEST" ]; then rm -rf "$DEST"; echo "Removed the per-user copy in $DEST"; fi
     echo "Using the packaged extension in $SYSTEM"
 else

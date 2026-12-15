@@ -120,10 +120,5 @@
       <default>0</default>
       <summary>Testing: pretend the session started this many hours earlier</summary>
     </key>
-    <key name="lock-screen" type="s">
-      <choices><choice value="off"/><choice value="blurred"/><choice value="sharp"/></choices>
-      <default>'blurred'</default>
-      <summary>Lock screen background: off = GNOME's own, blurred = the picture as you locked it, blurred like GNOME does; sharp = unblurred</summary>
-    </key>
   </schema>
 </schemalist>

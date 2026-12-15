@@ -18,8 +18,6 @@ const MODIFIERS = ['none', 'shift', 'ctrl', 'alt'];
 const MODIFIER_LABELS = ['no key', 'Shift', 'Ctrl', 'Alt'];
 const BUTTONS = ['left', 'middle', 'right', 'off'];
 const BUTTON_LABELS = ['Left button', 'Middle button', 'Right button', 'Off'];
-const LOCK_VALUES = ['off', 'blurred', 'sharp'];
-const LOCK_LABELS = ["GNOME's own background", 'This picture, blurred', 'This picture, sharp'];
 
 function stringList(labels) {
     return Gtk.StringList.new(labels);
@@ -259,11 +257,6 @@ export default class RomanGalacticPrefs extends ExtensionPreferences {
         resetRow.connect('notify::active', user(() =>
             settings.set_boolean('reset-zoom-on-unlock', resetRow.active)));
 
-        const lockRow = comboRow('Lock screen', LOCK_LABELS);
-        behaviour.add(lockRow);
-        lockRow.connect('notify::selected', user(() =>
-            settings.set_string('lock-screen', LOCK_VALUES[lockRow.selected])));
-
         refreshers.push(() => {
             const still = settings.get_boolean('keep-still');
             const mode = settings.get_int('idle-mode');
@@ -298,9 +291,6 @@ export default class RomanGalacticPrefs extends ExtensionPreferences {
             resetRow.visible = !still;
             resetRow.sensitive = !resume;
             resetRow.active = settings.get_boolean('reset-zoom-on-unlock');
-
-            const li = LOCK_VALUES.indexOf(settings.get_string('lock-screen'));
-            lockRow.selected = li < 0 ? 1 : li;
         });
 
         // -------------------------------------------------------- Desktop controls

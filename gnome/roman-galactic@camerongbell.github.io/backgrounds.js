@@ -1,7 +1,7 @@
 // Shows the picture wherever GNOME Shell draws the wallpaper. The desktop gets the MonitorViews
 // themselves (they sit in the layout manager's background group, above its wallpaper actors);
-// every other wallpaper actor (overview workspaces, the workspace-switch animation, the lock screen)
-// gets a Clutter.Clone of its monitor's view, so the picture is only rendered once.
+// the overview's workspaces and the workspace-switch animation get a Clutter.Clone of its monitor's
+// view, so the picture is only rendered once. The lock screen keeps GNOME's own background.
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 
@@ -17,7 +17,6 @@ export class Backgrounds {
     constructor(wp) {
         this.wp = wp;
         this._clones = new Set();     // {clone, monitor}
-        this._unblurred = new Set();  // lock screen blur effects turned off for "sharp"
         this._orig = null;
     }
 
@@ -45,12 +44,6 @@ export class Backgrounds {
         this._detachAll();
     }
 
-    // the lock-screen setting changed: start over
-    refresh() {
-        this._detachAll();
-        this._attachExisting();
-    }
-
     // the views were rebuilt (monitors changed): point each clone at its monitor's view
     repoint() {
         for (const e of this._clones)
@@ -61,9 +54,6 @@ export class Backgrounds {
         for (const e of [...this._clones])
             e.clone.destroy();
         this._clones.clear();
-        for (const effect of this._unblurred)
-            effect.enabled = true;
-        this._unblurred.clear();
     }
 
     _attachExisting() {
@@ -83,17 +73,8 @@ export class Backgrounds {
             return;   // the desktop: the views themselves are there
         if (actor.get_children().some(c => c._romanClone))
             return;
-        const lock = isLockContainer(container);
-        const mode = this.wp.settings.get_string('lock-screen');
-        if (lock && mode === 'off')
-            return;
-        if (lock && mode === 'sharp') {
-            const blur = container.get_effect('blur');
-            if (blur) {
-                blur.enabled = false;
-                this._unblurred.add(blur);
-            }
-        }
+        if (isLockContainer(container))
+            return;   // the lock screen keeps GNOME's own background
         const monitor = actor.monitor;
         const clone = new Clutter.Clone({source: this.wp.views[monitor]?.actor ?? null});
         clone._romanClone = true;
