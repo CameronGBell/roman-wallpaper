@@ -154,7 +154,7 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: pauseBox
-        text: "Pause during fullscreen or SteamVR"
+        text: "Pause during fullscreen or games"
         checked: page.cfg_PauseWhenFullscreen
         onToggled: page.cfg_PauseWhenFullscreen = checked
     }
@@ -163,7 +163,7 @@ ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
         QQC2.CheckBox {
             id: lowPowerBox
-            text: "Pause when battery is below"
+            text: "Pause when power saver is on or battery is below"
             checked: page.cfg_PauseOnLowPower
             onToggled: page.cfg_PauseOnLowPower = checked
         }
@@ -177,13 +177,12 @@ ColumnLayout {
             textFromValue: (v, locale) => v + "%"
             valueFromText: (text, locale) => parseInt(text) || 20
         }
-        QQC2.Label { text: "or power saver is on" }
     }
 
     QQC2.CheckBox {
         id: resumeBox
         visible: !page.cfg_KeepStill
-        text: "Carry on where it left off after unlocking or logging in"
+        text: "Save position when locked or logged out"
         checked: page.cfg_ResumeWhereLeft
         onToggled: page.cfg_ResumeWhereLeft = checked
     }
@@ -192,7 +191,7 @@ ColumnLayout {
         id: resetBox
         visible: !page.cfg_KeepStill
         enabled: !page.cfg_ResumeWhereLeft
-        text: "Restart the zoom after unlocking"
+        text: "Restart zoom after unlocking"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
     }
