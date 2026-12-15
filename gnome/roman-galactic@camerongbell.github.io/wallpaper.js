@@ -79,6 +79,7 @@ export class Wallpaper {
 
         this._selectImage();
         this.spinMode = this._spinSetting();
+        this._updateClock();       // keep-still stops the clock from the start
 
         this._driver = new Clutter.Timeline({actor: global.stage, duration: 1000, repeat_count: -1});
         this._driver.connect('new-frame', () => this._onFrame());
@@ -116,6 +117,8 @@ export class Wallpaper {
         });
         this.ready = true;
         this._updateDriver();
+        // monitors can still be settling (login, waking up): measure the span again in a moment
+        this._restart('screens', 1000, () => this._screensChanged());
     }
 
     destroy() {
@@ -353,13 +356,21 @@ export class Wallpaper {
 
     // ---- views and the span of all monitors -----------------------------------------------------------
     _buildViews() {
+        const keyOf = m => `${m.x},${m.y},${m.width},${m.height},${m.geometry_scale || 1}`;
         const old = new Map(this.views.map(v => [v.key, v]));
         const group = Main.layoutManager._backgroundGroup;
-        this.views = Main.layoutManager.monitors.map(m => {
-            const key = `${m.x},${m.y},${m.width},${m.height},${m.geometry_scale || 1}`;
-            let v = old.get(key);
+        const monitors = Main.layoutManager.monitors;
+        // first the monitors that didn't change, then a monitor that moved or changed scale keeps a
+        // spare view (its loaded tiles stay valid: they're placed in image coordinates)
+        const views = monitors.map(m => {
+            const v = old.get(keyOf(m));
+            old.delete(keyOf(m));
+            return v ?? null;
+        });
+        const spare = [...old.values()];
+        this.views = monitors.map((m, i) => {
+            let v = views[i] ?? spare.shift();
             if (v) {
-                old.delete(key);
                 v.setMonitor(m);
             } else {
                 v = new MonitorView(this, m);
@@ -367,7 +378,7 @@ export class Wallpaper {
             }
             return v;
         });
-        for (const v of old.values())
+        for (const v of spare)
             v.destroy();
         this.backgrounds?.repoint();
     }
@@ -875,7 +886,11 @@ export class Wallpaper {
         if (this.locked && this._tickedLocked)
             return;     // the lock screen shows the moment of locking
         this._tickedLocked = this.locked;
-        const v = this.liveView();
+        const h = this.locked ? this.held : null;
+        const v = h && h.imageId === this.image.id && h.s > 0
+            ? this.moveView({cx: h.cx, cy: h.cy, vw: h.s * h.r[2], vh: h.s * h.r[3]},
+                {x: h.r[0], y: h.r[1], width: h.r[2], height: h.r[3]}, this.canvas)
+            : this.liveView();
         const ctx = {v, angle: this.spinAngleNow(), g: this.spinMode ? this.spinGeom() : null};
         for (const view of this.views)
             view.update(ctx);

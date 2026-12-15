@@ -40,6 +40,7 @@ export class MonitorView {
             ...extra,
         });
         this.base = mk({});
+        this.base.fadeMs = () => 600;
         this.base.actor.opacity = 0;      // only a fallback; hidden during the launch wave
         this.layers = [
             mk({revealDelay: this.revealDelay.bind(this), priority: this.centreDist.bind(this)}),
@@ -194,6 +195,8 @@ export class MonitorView {
     update(ctx) {
         const wp = this.wp, {v, g} = ctx;
         const width = this.here.width, height = this.here.height;
+        if (width <= 0 || height <= 0)
+            return;
         this.spinAngle = ctx.angle;
         const k = this.k = wp.canvas.width / v.vw;
         const sx = this.here.x - wp.canvas.x, sy = this.here.y - wp.canvas.y;
