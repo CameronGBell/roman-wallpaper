@@ -6,5 +6,5 @@
   "session-modes": ["user", "unlock-dialog"],
   "settings-schema": "org.gnome.shell.extensions.roman-galactic",
   "url": "https://github.com/CameronGBell/roman-wallpaper",
-  "version-name": "1.7.9"
+  "version-name": "1.7.10"
 }
