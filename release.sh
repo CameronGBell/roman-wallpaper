@@ -14,6 +14,7 @@ git merge-base --is-ancestor origin/main HEAD || { echo "GitHub has newer commit
 
 sed -i "s/^pkgver=.*/pkgver=$ver/; s/^pkgrel=.*/pkgrel=1/" packaging/PKGBUILD
 sed -i "s/\"Version\": \".*\"/\"Version\": \"$ver\"/" plugin/metadata.json
+sed -i "s/\"version-name\": \".*\"/\"version-name\": \"$ver\"/" gnome/*/metadata.json
 (cd packaging && makepkg --printsrcinfo > .SRCINFO)
 git add -u
 git add packaging/.SRCINFO

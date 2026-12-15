@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The same settings as the Plasma plugin's contents/config/main.xml, in GSettings form. -->
+<schemalist>
+  <schema id="org.gnome.shell.extensions.roman-galactic" path="/org/gnome/shell/extensions/roman-galactic/">
+    <key name="image-id" type="s">
+      <default>'STScI-01M8S7KHFSSGZG3Y26GBBRKDS8'</default>
+      <summary>Selected image (catalog id, see contents/catalog.json)</summary>
+    </key>
+    <key name="started-at" type="d">
+      <default>0</default>
+      <summary>When the current image was picked (ms since epoch); the zoom restarts from the later of this and login</summary>
+    </key>
+    <key name="reveal-seconds" type="d">
+      <default>4.5</default>
+      <summary>Launch reveal: seconds for the tile wave to spread from the centre of the main monitor to the farthest corner</summary>
+    </key>
+    <key name="tile-fade-ms" type="i">
+      <default>1000</default>
+      <summary>Launch reveal: how long each tile takes to fade in (ms)</summary>
+    </key>
+    <key name="tile-root" type="s">
+      <default>''</default>
+      <summary>Folder holding the Deep Zoom tiles (IMAGE_ID/LEVEL/COL_ROW.ext); empty = ~/.local/share/roman-wallpaper/tiles</summary>
+    </key>
+    <key name="reset-zoom-on-unlock" type="b">
+      <default>true</default>
+      <summary>Start the zoom over from the whole image each time the screen is unlocked</summary>
+    </key>
+    <key name="resume-where-left" type="b">
+      <default>true</default>
+      <summary>Carry on from the view you left after unlocking and logging in (overrides reset-zoom-on-unlock)</summary>
+    </key>
+    <key name="last-view" type="s">
+      <default>''</default>
+      <summary>Internal: the last view, saved for resume-where-left (JSON)</summary>
+    </key>
+    <key name="pause-on-low-power" type="b">
+      <default>true</default>
+      <summary>Freeze the animation and pause downloads when the battery is low or the power-saver profile is on</summary>
+    </key>
+    <key name="low-battery-percent" type="i">
+      <range min="1" max="100"/>
+      <default>20</default>
+      <summary>Battery percentage below which the picture freezes</summary>
+    </key>
+    <key name="spin-start-zoom" type="d">
+      <range min="1" max="8"/>
+      <default>1.5</default>
+      <summary>Spin mode: how far past the widest border-free view it starts zoomed in (1 = widest)</summary>
+    </key>
+    <key name="idle-mode" type="i">
+      <range min="0" max="1"/>
+      <default>0</default>
+      <summary>What the picture does on its own: 0 = zoom in, then tour; 1 = spin about the image centre</summary>
+    </key>
+    <key name="keep-still" type="b">
+      <default>false</default>
+      <summary>Keep the picture still: it only moves when scrolled or dragged (overrides idle-mode)</summary>
+    </key>
+    <key name="spin-degrees-per-minute" type="d">
+      <range min="0.1" max="60"/>
+      <default>3</default>
+      <summary>Spin mode: turning speed in degrees per minute</summary>
+    </key>
+    <key name="idle-fps" type="i">
+      <range min="1" max="60"/>
+      <default>30</default>
+      <summary>Frames per second while nobody is scrolling or dragging (15 or 30)</summary>
+    </key>
+    <key name="pause-when-fullscreen" type="b">
+      <default>true</default>
+      <summary>Freeze the animation and pause downloads while a window is fullscreen on the primary monitor, or SteamVR is running</summary>
+    </key>
+    <key name="freeze-key" type="s">
+      <default>'space'</default>
+      <summary>Key (GTK accelerator, e.g. space or &lt;Control&gt;f) that freezes / unfreezes the picture while the desktop has the focus; empty = none</summary>
+    </key>
+    <key name="drag-button" type="s">
+      <choices><choice value="left"/><choice value="middle"/><choice value="right"/><choice value="off"/></choices>
+      <default>'left'</default>
+      <summary>Mouse button that drags the picture; right needs a drag-modifier (alone it opens the desktop menu)</summary>
+    </key>
+    <key name="drag-modifier" type="s">
+      <choices><choice value="none"/><choice value="shift"/><choice value="ctrl"/><choice value="alt"/></choices>
+      <default>'none'</default>
+      <summary>Key held while dragging</summary>
+    </key>
+    <key name="scroll-zoom" type="b">
+      <default>true</default>
+      <summary>Scrolling on the empty desktop zooms the picture</summary>
+    </key>
+    <key name="scroll-modifier" type="s">
+      <choices><choice value="none"/><choice value="shift"/><choice value="ctrl"/><choice value="alt"/></choices>
+      <default>'none'</default>
+      <summary>Key held while scrolling to zoom</summary>
+    </key>
+    <key name="manual-hold-seconds" type="i">
+      <range min="0" max="3600"/>
+      <default>5</default>
+      <summary>After zooming or dragging, seconds without input before the zoom / tour carries on (0 = until unlock)</summary>
+    </key>
+    <key name="zoom-hours" type="d">
+      <range min="0.5" max="168"/>
+      <default>10</default>
+      <summary>Hours from fully zoomed out to fully zoomed in</summary>
+    </key>
+    <key name="end-image-px-per-physical-px" type="d">
+      <default>2</default>
+      <summary>Zoom end point: full-resolution image pixels per physical screen pixel (on the densest screen)</summary>
+    </key>
+    <key name="pan-speed" type="d">
+      <default>3</default>
+      <summary>Pan speed after the zoom, in logical screen pixels per second</summary>
+    </key>
+    <key name="pan-download-hours" type="d">
+      <default>24</default>
+      <summary>Hours of the tour whose tiles download first; the rest of the image follows</summary>
+    </key>
+    <key name="time-offset-hours" type="d">
+      <default>0</default>
+      <summary>Testing: pretend the session started this many hours earlier</summary>
+    </key>
+    <key name="lock-screen" type="s">
+      <choices><choice value="off"/><choice value="blurred"/><choice value="sharp"/></choices>
+      <default>'blurred'</default>
+      <summary>Lock screen background: off = GNOME's own, blurred = the picture as you locked it, blurred like GNOME does; sharp = unblurred</summary>
+    </key>
+  </schema>
+</schemalist>

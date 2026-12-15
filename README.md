@@ -1,6 +1,7 @@
 # Roman first-images wallpaper
 
-A KDE Plasma 6 wallpaper plugin (`roman.galactic`) for the six Deep Zoom images on NASA's
+A KDE Plasma 6 wallpaper plugin (`roman.galactic`), and a GNOME Shell extension that does the same
+(see [GNOME](#gnome)), for the six Deep Zoom images on NASA's
 [Roman first images](https://science.nasa.gov/mission/roman-space-telescope/first-images/) page:
 Milky Way Core (10.5 gigapixels, shown rotated 90 deg), Orion Nebula, Large Magellanic Cloud Core,
 Carina Nebula Complex, Abell 3128 and Fornax A. Credits in [SOURCES.md](SOURCES.md).
@@ -149,6 +150,59 @@ serves the newest request first and otherwise fills the screen bottom-up.
   Then it pans slowly (3 logical px/s) on a Lissajous path that tours the whole mosaic over days.
 - Tiles are read live from `tiles/` at the detail level each screen needs.
 
+## GNOME
+
+`gnome/roman-galactic@camerongbell.github.io` is a GNOME Shell 51 extension with the same picture,
+timeline and settings as the Plasma plugin. Everything in the sections above applies unless listed here.
+
+```sh
+paru -Syu roman-wallpaper-gnome      # same paru repo as above; a separate package
+roman-wallpaper-gnome-setup          # enable it (drops any per-user copy), then log out and in
+gnome-extensions prefs roman-galactic@camerongbell.github.io     # settings
+```
+
+From a clone: `gnome/install.sh` (copy) or `gnome/install.sh --link` (development; changes load at the next
+login), `gnome/uninstall.sh [--purge]`. It reuses the Plasma plugin's `catalog.json`, thumbnails and
+`get_image.py` (symlinked into `contents/`) and the same tile folder, so tiles downloaded on one desktop
+serve the other.
+
+How it differs from Plasma:
+- GNOME has no wallpaper plugins, so the extension puts one renderer per monitor above the shell's own
+  wallpaper. The overview, the workspace-switch animation and the lock screen show `Clutter.Clone`s of it,
+  so the picture is drawn once. GNOME's own wallpaper setting is never changed; disabling shows it again.
+- The main monitor is GNOME's primary monitor (it pauses for fullscreen windows there).
+- Lock screen: the extension stays enabled there (`unlock-dialog` session mode) only to show the
+  picture as it was when you locked. "Lock screen" in the settings picks GNOME's own background, the
+  picture blurred like GNOME does (default), or the picture sharp. It takes no input while locked.
+- Desktop controls are the same (scroll, pinch, drag, freeze key), on the empty desktop, not in the
+  overview. GNOME doesn't focus the desktop on a click, so a plain left click on it takes the focus away
+  from windows (as on Plasma), which is what lets the freeze key (Space) reach it. With a desktop-icons
+  extension (DING) its window covers the desktop and takes the input instead.
+- Low power uses UPower's battery and power-profiles-daemon's power-saver profile.
+- Settings live in GSettings (`org.gnome.shell.extensions.roman-galactic`, kebab-case versions of the
+  Plasma names, e.g. `zoom-hours`, `idle-mode`, `freeze-key` as a GTK accelerator like `space` or `<Control>f`).
+- `metadata.json` declares GNOME 51 only (the one it was tested on); after a GNOME upgrade, add the
+  new version there and release.
+
+**Testing it on a Plasma machine:** GNOME Shell runs headless next to Plasma, with its own D-Bus and
+config so nothing real changes: `dbus-launch`, then `gnome-shell --headless --wayland --no-x11
+--virtual-monitor 1920x1080 --virtual-monitor 1280x1024` with `XDG_DATA_HOME` / `XDG_CONFIG_HOME` pointing at a
+scratch folder holding the extension. A tiny helper extension that sets `global.context.unsafe_mode = true`
+makes `org.gnome.Shell.Eval` and `org.gnome.Shell.Screenshot` usable from `gdbus`, and
+`global.stage.context.get_backend().get_default_seat().create_virtual_device(...)` sends real input.
+
+### GNOME (GDM) login screen
+
+`gnome/login/install.sh [IMAGE_ID]` puts one Roman still across all screens on the GDM login screen
+(default: Carina). GDM's greeter is gnome-shell, whose stylesheet only comes from
+`/usr/share/gnome-shell/gnome-shell-theme.gresource`, so the script renders the picture (cached in
+`gnome/login/picture.jpg`), copies it to `/usr/share/roman-wallpaper-login/` (the gdm user can't read home
+folders) and runs `gdm-patch.sh` as root. That saves the original resource as
+`gnome-shell-theme.gresource.roman-orig`, appends a `#lockDialogGroup` background rule to the dark, light and
+high-contrast css, recompiles the resource and swaps it in. A pacman hook
+(`/etc/pacman.d/hooks/roman-wallpaper-gdm.hook`) re-applies it after every gnome-shell upgrade. Needs sudo;
+it shows at the next login screen. `gnome/login/install.sh --remove` restores the original. Not packaged.
+
 ## Login screen
 
 `login/install.sh` puts the Carina Nebula on the Plasma login screen (Plasma Login Manager), one picture
@@ -161,6 +215,9 @@ previous wallpaper. It renders the picture, then uses sudo to copy the small `ro
 | Path | What |
 |---|---|
 | `plugin/` | The wallpaper plugin. `~/.local/share/plasma/wallpapers/roman.galactic` symlinks here |
+| `gnome/roman-galactic@camerongbell.github.io/` | The GNOME Shell extension: `wallpaper.js` (timeline, the port of `main.qml`), `view.js` (one monitor), `tiles.js` (`TileLayer.qml`), `input.js`, `watchers.js`, `backgrounds.js`, `prefs.js` |
+| `gnome/install.sh`, `gnome/uninstall.sh` | Install / remove the GNOME extension for the current user |
+| `gnome/login/` | GDM login screen picture (see GNOME) |
 | `install.sh`, `uninstall.sh` | Install / remove for the current user (see Install) |
 | `scripts/package.sh` | Build an installable `.plasmoid` into `dist/` |
 | `tiles/<id>/LEVEL/COL_ROW.jpg` | Deep Zoom tiles from STScI, one folder per image |

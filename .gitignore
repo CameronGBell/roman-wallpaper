@@ -14,3 +14,6 @@ packaging/*
 !packaging/PKGBUILD
 !packaging/.SRCINFO
 !packaging/*.install
+gnome/*/schemas/gschemas.compiled
+gnome/login/picture.jpg
+gnome/login/.picture-id

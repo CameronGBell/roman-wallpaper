@@ -1,0 +1,1 @@
+../../../../plugin/contents/code/get_image.py

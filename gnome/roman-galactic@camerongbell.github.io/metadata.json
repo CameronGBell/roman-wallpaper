@@ -1,0 +1,10 @@
+{
+  "uuid": "roman-galactic@camerongbell.github.io",
+  "name": "Roman Galactic Centre",
+  "description": "NASA Roman Space Telescope first images as a live wallpaper: one slow deep zoom spanning all screens, then a tour (or a slow spin). Scroll, pinch and drag the empty desktop to explore. Stays enabled on the lock screen to show the picture there.",
+  "shell-version": ["51"],
+  "session-modes": ["user", "unlock-dialog"],
+  "settings-schema": "org.gnome.shell.extensions.roman-galactic",
+  "url": "https://github.com/CameronGBell/roman-wallpaper",
+  "version-name": "1.7.8"
+}

@@ -1,0 +1,8 @@
+post_install() {
+  echo "Run 'roman-wallpaper-gnome-setup' as your normal user to enable it,"
+  echo "then log out and in. Settings: gnome-extensions prefs roman-galactic@camerongbell.github.io"
+}
+
+post_upgrade() {
+  echo "Log out and in to load the new version of the Roman wallpaper extension."
+}

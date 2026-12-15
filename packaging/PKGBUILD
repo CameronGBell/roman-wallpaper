@@ -1,29 +1,48 @@
 # Builds the release tag v$pkgver out of the git clone this file sits in. There's
 # no source=() because makepkg ignores the user's git login, so it can't download
 # a private repo; paru can, and its clone has the tags. Use ../release.sh to bump it.
-pkgname=roman-wallpaper
+pkgbase=roman-wallpaper
+pkgname=(roman-wallpaper roman-wallpaper-gnome)
 pkgver=1.7.8
 pkgrel=1
-pkgdesc="Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens"
+pkgdesc="NASA Roman first images as a slow deep zoom across all screens"
 arch=(any)
 url="https://github.com/CameronGBell/roman-wallpaper"
 license=(GPL-2.0-or-later)
-depends=(plasma-workspace kpackage kconfig qt6-tools python util-linux dbus procps-ng)
-makedepends=(git)
-install=roman-wallpaper.install
+makedepends=(git glib2)
 
 prepare() {
-  rm -rf "$srcdir/$pkgname"
-  git -C "$startdir/.." archive --prefix="$pkgname/" -o "$srcdir/src.tar" "v$pkgver"
+  rm -rf "$srcdir/$pkgbase"
+  git -C "$startdir/.." archive --prefix="$pkgbase/" -o "$srcdir/src.tar" "v$pkgver"
   tar -xf "$srcdir/src.tar" -C "$srcdir"
 }
 
-package() {
-  cd "$pkgname"
+package_roman-wallpaper() {
+  pkgdesc="Plasma 6 wallpaper: NASA Roman first images as a slow deep zoom across all screens"
+  depends=(plasma-workspace kpackage kconfig qt6-tools python util-linux dbus procps-ng)
+  install=roman-wallpaper.install
+  cd "$pkgbase"
   local share="$pkgdir/usr/share/roman-wallpaper"
   install -d "$pkgdir/usr/share/plasma/wallpapers" "$pkgdir/usr/bin"
   cp -r --no-preserve=ownership plugin "$pkgdir/usr/share/plasma/wallpapers/roman.galactic"
   install -Dm755 -t "$share" install.sh uninstall.sh
   install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md SOURCES.md
   ln -s /usr/share/roman-wallpaper/install.sh "$pkgdir/usr/bin/roman-wallpaper-setup"
+}
+
+package_roman-wallpaper-gnome() {
+  pkgdesc="GNOME Shell extension: NASA Roman first images as a slow deep zoom across all screens"
+  depends=(gnome-shell python util-linux procps-ng glib2)
+  install=roman-wallpaper-gnome.install
+  cd "$pkgbase"
+  local uuid=roman-galactic@camerongbell.github.io
+  local ext="$pkgdir/usr/share/gnome-shell/extensions/$uuid"
+  install -d "$pkgdir/usr/share/gnome-shell/extensions" "$pkgdir/usr/bin"
+  # -L: the catalog, thumbnails and downloader are links to the Plasma plugin's copies
+  cp -rL --no-preserve=ownership "gnome/$uuid" "$ext"
+  find "$ext" -name __pycache__ -prune -exec rm -rf {} +
+  glib-compile-schemas "$ext/schemas"
+  install -Dm755 -t "$pkgdir/usr/share/roman-wallpaper/gnome" gnome/install.sh gnome/uninstall.sh
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md SOURCES.md
+  ln -s /usr/share/roman-wallpaper/gnome/install.sh "$pkgdir/usr/bin/roman-wallpaper-gnome-setup"
 }
