@@ -95,7 +95,8 @@ screen keeps showing exactly what it showed, at the same scale. The view only mo
 as it must to keep the image's border off the new span.
 
 **Mouse on the empty desktop:** scrolling (wheel or touchpad) zooms around the pointer, a touchpad pinch
-zooms, and a left drag pans (Shift or Ctrl drag still draws the selection rectangle).
+zooms, a two-finger pinch on a touchscreen zooms around the fingers (and pans as they move), and a left
+drag or one-finger drag pans (Shift or Ctrl drag still draws the selection rectangle).
 All screens move together, down to full resolution. A few seconds after the last input ("carry on
 after", 5 s; 0 = hold until the next unlock) it carries on from where you left it: if you're at or past
 the end zoom it tours from there, otherwise it keeps zooming in at the normal rate towards whatever is

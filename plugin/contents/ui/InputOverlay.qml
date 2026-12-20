@@ -3,13 +3,14 @@
 //   mouse wheel            zoom around the pointer
 //   touchpad scroll        zoom (same as the wheel)
 //   touchpad pinch         zoom
+//   touchscreen pinch      zoom around the fingers, and pan as they move (one finger drags to pan)
 //   left drag on empty     pan (Shift/Ctrl drag still draws the folder view's selection rectangle)
 //   Space                  freeze this screen's picture until Space again (others carry on)
 // Everything else (right/middle click, presses on icons, modified presses) passes through to the
 // desktop. A plain left click clears the icon selection, and press-and-hold still enters edit mode.
 // A MouseArea is used rather than pointer handlers: handlers are offered every press under the
 // pointer, even ones a widget on top will take, and they starve the folder view of presses. The
-// one handler (touchpad pinch) sits on a child item, where it doesn't block clicks.
+// pinch handlers sit on a child item, where they don't block clicks.
 import QtQuick
 
 MouseArea {
@@ -49,6 +50,9 @@ MouseArea {
             mouse.accepted = false;      // folder view / desktop handles it
             return;
         }
+        // A finger arrives as a mouse press synthesized from touch. Let a second finger's pinch take
+        // the grab over from it; a real mouse keeps its drag.
+        preventStealing = mouse.source === Qt.MouseEventNotSynthesized;
         last = Qt.point(mouse.x, mouse.y);
         dragged = false;
     }
@@ -112,6 +116,41 @@ MouseArea {
                 ov.wallpaper.zoomAt(c.x, c.y, activeScale / lastScale);
                 lastScale = activeScale;
             }
+        }
+        // Touchscreen pinch: needs two fingers, so a single touch still reaches the MouseArea (pan,
+        // icons, press-and-hold). The second finger takes the grab from the MouseArea's drag. Zooms
+        // around the point between the fingers and pans with it, so the image stays under them.
+        PinchHandler {
+            id: touchPinch
+            target: null
+            enabled: ov.live
+            acceptedDevices: PointerDevice.TouchScreen
+            minimumPointCount: 2
+            maximumPointCount: 2
+            property real lastScale: 1
+            property point lastCentroid
+            property bool skip: false    // started over a widget: leave it alone
+            onActiveChanged: {
+                if (!active) return;
+                lastScale = activeScale;
+                lastCentroid = centroid.position;
+                skip = ov.overWidget(centroid.position.x, centroid.position.y);
+                ov.cursorShape = Qt.ArrowCursor;
+            }
+            function update() {
+                if (!active || skip || !ov.live) return;
+                const p = centroid.position;
+                if (p.x !== lastCentroid.x || p.y !== lastCentroid.y)
+                    ov.wallpaper.panBy(p.x - lastCentroid.x, p.y - lastCentroid.y);
+                if (activeScale !== lastScale) {
+                    const c = ov.wallpaper.canvasPoint(ov, p.x, p.y);
+                    ov.wallpaper.zoomAt(c.x, c.y, activeScale / lastScale);
+                }
+                lastCentroid = p;
+                lastScale = activeScale;
+            }
+            onActiveScaleChanged: update()
+            onCentroidChanged: update()
         }
     }
 }
