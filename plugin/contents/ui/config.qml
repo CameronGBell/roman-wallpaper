@@ -172,7 +172,7 @@ ColumnLayout {
 
     QQC2.CheckBox {
         id: resumeBox
-        text: "Carry on from where it was: after unlocking, logging in or restarting Plasma"
+        text: "Carry on from where it was: across locking, logging in or restarting Plasma"
         checked: page.cfg_ResumeWhereLeft
         onToggled: page.cfg_ResumeWhereLeft = checked
     }
@@ -180,7 +180,7 @@ ColumnLayout {
     QQC2.CheckBox {
         id: resetBox
         enabled: !page.cfg_ResumeWhereLeft
-        text: "Start the zoom over each time the screen is unlocked"
+        text: "Start the zoom over each time the screen locks"
         checked: page.cfg_ResetZoomOnUnlock
         onToggled: page.cfg_ResetZoomOnUnlock = checked
     }
@@ -201,8 +201,8 @@ ColumnLayout {
             editable: true
             value: page.cfg_ManualHoldSeconds
             onValueModified: page.cfg_ManualHoldSeconds = value
-            textFromValue: (v, locale) => v === 0 ? "next unlock" : v + " s"
-            valueFromText: (text, locale) => /unlock/i.test(text) ? 0 : (parseInt(text) || 0)
+            textFromValue: (v, locale) => v === 0 ? "next lock" : v + " s"
+            valueFromText: (text, locale) => /lock/i.test(text) ? 0 : (parseInt(text) || 0)
         }
     }
 

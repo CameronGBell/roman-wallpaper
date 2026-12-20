@@ -70,10 +70,6 @@ var mainScreen = null;
 function getMainScreen() { return mainScreen; }
 function setMainScreen(m) { mainScreen = m; }
 
-// ---- ResumeWhereLeft: the view when the screen locked {imageId, cx, cy, vw, angle}, taken on unlock ----
-var held = null;
-function getHeld() { return held; }
-function setHeld(h) { held = h; }
 // the saved view is restored once per Plasma start, by the first screen to load
 var restored = false;
 function getRestored() { return restored; }

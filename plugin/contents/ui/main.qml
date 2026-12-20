@@ -10,11 +10,14 @@
     Lissajous path that tours the whole image.
 
     The same plugin can be the lock screen wallpaper: there it reads the desktop's clock and settings
-    (copied into kscreenlockerrc by syncLockScreen()) and downloads nothing. On the desktop, locking
-    pauses the view; unlocking replays the launch reveal and (ResetZoomOnUnlock) restarts the zoom.
+    (copied into kscreenlockerrc by syncLockScreen()), carries on from the desktop's exact view, plays
+    the launch reveal, and downloads nothing. The desktop keeps its tiles and follows the same
+    timeline while locked, so unlocking just shows it: no second reveal. ResetZoomOnUnlock (when
+    ResumeWhereLeft is off) starts the zoom over at lock, so the lock screen shows it start.
 
-    On the empty desktop scrolling / pinching zooms and dragging pans (InputOverlay.qml); the view is
-    shared by all screens, and ManualHoldSeconds after the last input the timeline carries on from it.
+    On the empty desktop scrolling / pinching (touchpad or touchscreen) zooms and dragging pans
+    (InputOverlay.qml); the view is shared by all screens, and ManualHoldSeconds after the last input
+    the timeline carries on from it.
 
     Tiles come from TileRoot/<image id>/ (default ~/.local/share/roman-wallpaper/tiles); missing
     ones stream from the server while contents/code/get_image.py downloads, in the background, just
@@ -180,12 +183,36 @@ WallpaperItem {
     // ---- lock screen ----------------------------------------------------------------------------------
     // Copy what the timeline depends on into the lock screen's settings for this plugin, so that if it
     // is the lock screen wallpaper it shows the same image at the same moment. Harmless otherwise.
+    //
+    // The lock screen carries on from the exact view the desktop shows (LockState: the resume / spin /
+    // mouse state and KDE's main screen), and the desktop keeps following the same timeline while
+    // locked, so on unlock the desktop is already showing what the lock screen showed: one reveal, at
+    // lock. Times are written shifted by the time spent paused, since the lock screen can't see pauses.
     property string lastLockSync: ""
+    function eff(t) { return t === null || t === undefined ? t : t + Shared.pausedSince(t); }
+    function lockState() {
+        const r = Shared.getResume(), sp = Shared.getSpin(), m = Shared.getManual(), ms = Shared.getMainScreen();
+        let pausedView = null;
+        if (Shared.isPaused() && shownId !== "") {
+            const v = liveView();
+            pausedView = { cx: v.cx, cy: v.cy, vw: v.vw, vh: v.vh, a: spinAngleNow() };
+        }
+        return {
+            resume: r && r.imageId === image.id ? Object.assign({}, r, { startMs: eff(r.startMs) }) : null,
+            spin: { a0: sp.a0, since: eff(sp.since) },
+            manual: m && m.imageId === image.id ? m : null,
+            main: ms,
+            pausedView: pausedView,
+            resetOnLock: !root.configuration.ResumeWhereLeft && root.configuration.ResetZoomOnUnlock
+        };
+    }
     function syncLockScreen() {
         if (isGreeter)
             return;
         const c = root.configuration;
-        const v = [["ImageId", c.ImageId], ["StartedAt", c.StartedAt || 0], ["SessionStartMs", clockStartMs],
+        const v = [["ImageId", c.ImageId], ["StartedAt", 0],
+                   ["SessionStartMs", eff(Math.max(clockStartMs, c.StartedAt || 0))],
+                   ["LockState", JSON.stringify(lockState())],
                    ["ZoomHours", c.ZoomHours], ["EndImagePxPerPhysicalPx", c.EndImagePxPerPhysicalPx],
                    ["PanSpeed", c.PanSpeed], ["TimeOffsetHours", c.TimeOffsetHours], ["TileRoot", tileRootPath],
                    ["RevealSeconds", c.RevealSeconds], ["TileFadeMs", c.TileFadeMs],
@@ -199,6 +226,44 @@ WallpaperItem {
                               + "--group roman.galactic --group General --key " + kv[0] + " " + q(kv[1])).join(" && "));
     }
     Timer { id: lockSync; interval: 3000; onTriggered: root.syncLockScreen() }
+    // the state moves on its own (the mouse hold ending, pauses): keep the copy at most 5 s old
+    Timer {
+        interval: 5000; repeat: true
+        running: !root.isGreeter && !root.locked && root.onMainScreen
+        onTriggered: root.syncLockScreen()
+    }
+    // The lock screen: take over the desktop's state, once, from the first screen to load.
+    function restoreFromDesktop() {
+        if (!isGreeter || Shared.getRestored())
+            return;
+        Shared.setRestored(true);
+        let s = null;
+        try { s = JSON.parse(root.configuration.LockState || "null"); } catch (e) { s = null; }
+        if (!s)
+            return;
+        if (s.main) { Shared.setMainScreen(s.main); updateMain(); }
+        if (s.spin) Shared.setSpin(s.spin.a0 || 0, s.spin.since === null ? null : s.spin.since);
+        if (s.resetOnLock) {
+            resetMs = Date.now();     // the desktop starts the zoom over at lock too
+            if (spinMode && Shared.getSpin().since === null) Shared.setSpin(Shared.getSpin().a0, Date.now());
+            return;
+        }
+        if (s.resume && s.resume.imageId === image.id) Shared.setResume(s.resume);
+        if (s.manual && s.manual.imageId === image.id) {
+            const now = Date.now(), m = s.manual;
+            releaseManual(m, m.until > 0 && now >= m.until ? m.until : now);
+        }
+        if (s.pausedView) {           // the desktop is paused (a fullscreen game, low power): a still
+            const p = s.pausedView;
+            frozenView = { v: { cx: p.cx, cy: p.cy, vw: p.vw, vh: p.vh, zooming: false }, a: p.a, rect: canvas };
+        }
+    }
+    // The mouse's hold ends at atMs: the timeline carries on from that view (as the desktop does)
+    function releaseManual(m, atMs) {
+        Shared.setResume(makeResume(m, atMs));
+        Shared.setManual(null);
+        if (spinMode && Shared.getSpin().since === null) Shared.setSpin(Shared.getSpin().a0, atMs);
+    }
 
     // Watch org.freedesktop.ScreenSaver.ActiveChanged: the command prints "locked" or "unlocked" at the
     // next change and exits (or gives up after 6 h); it's re-armed each time. Locking pauses the view
@@ -217,9 +282,9 @@ WallpaperItem {
     function saveView() {
         if (isGreeter || !root.configuration.ResumeWhereLeft || shownId === "" || canvas.width <= 0)
             return;
-        const h = Shared.getHeld(), v = h || liveView();
+        const v = liveView();
         const s = JSON.stringify({ imageId: image.id, cx: Math.round(v.cx), cy: Math.round(v.cy),
-                                   s: v.vw / canvas.width, a: +(h ? h.angle : spinAngleNow()).toFixed(3),
+                                   s: v.vw / canvas.width, a: +spinAngleNow().toFixed(3),
                                    spin: spinMode });
         if (s !== root.configuration.LastView) {
             root.configuration.LastView = s;
@@ -249,45 +314,41 @@ WallpaperItem {
         console.log("roman.galactic: carrying on from the saved view");
     }
 
+    // While locked the desktop keeps its tiles and follows the same timeline as the lock screen (a tick
+    // every few seconds, unseen), so unlocking shows at once what the lock screen was showing: no
+    // second reveal. Pause votes are held while locked, since the lock screen can't follow them.
     property bool locked: false
     function lockedNow() {
-        // ResumeWhereLeft: the first screen to see the lock records the view and stops the spin's clock
-        if (!locked && root.configuration.ResumeWhereLeft && !Shared.getHeld() && shownId !== "") {
-            const v = liveView();
-            Shared.setHeld({ imageId: image.id, cx: v.cx, cy: v.cy, vw: v.vw, angle: spinAngleNow() });
-            Shared.setManual(null);
-            if (spinMode) Shared.setSpin(spinAngleNow(), null);
-            saveView();
-        }
+        if (locked)
+            return;
         locked = true;
-        baseShown = false;
-        layerA.clear(); layerB.clear();
-        layerA.level = -1; layerB.level = -1;
-    }
-    function unlocked() {
-        if (!locked)
-            lockedNow();   // missed the lock signal: start from black anyway
-        locked = false;
-        if (root.configuration.ResumeWhereLeft) {
-            const h = Shared.getHeld();          // the first screen to unlock hands it over for all
-            if (h) {
-                Shared.setHeld(null);
-                if (h.imageId === image.id) {
-                    Shared.setManual(null);
-                    Shared.setResume(makeResume({ imageId: h.imageId, cx: h.cx, cy: h.cy, vw: h.vw }));
-                    if (spinMode) Shared.setSpin(h.angle, Date.now());
-                }
-                Shared.notify();
-            }
-        } else if (root.configuration.ResetZoomOnUnlock) {
-            resetMs = Date.now();   // the zoom starts over from the whole image
+        if (shownId === "")
+            return;
+        // the first screen to see the lock does this for all of them (the others find nothing to do)
+        const m = Shared.getManual();
+        if (m && m.imageId === image.id) {
+            const now = Date.now();
+            releaseManual(m, m.until > 0 && now >= m.until ? m.until : now);   // as the lock screen does
+        }
+        if (!root.configuration.ResumeWhereLeft && root.configuration.ResetZoomOnUnlock) {
+            resetMs = Date.now();   // the lock screen starts the zoom over from the whole image
             Shared.setManual(null);
             Shared.setResume(null);
-            Shared.notify();
-            lockSync.restart();     // the next lock screen shows the same moment
         }
-        startReveal();
+        Shared.notify();
+        saveView();
+    }
+    function unlocked() {
+        lockedNow();       // missed the lock signal: same bookkeeping
+        locked = false;
+        votePause();
+        lockSync.restart();
         tick();
+    }
+    Timer {
+        interval: 4000; repeat: true
+        running: root.locked && !root.isGreeter
+        onTriggered: root.tick()
     }
 
     property string shownId: ""
@@ -342,11 +403,24 @@ WallpaperItem {
     }
     Timer { id: baseCap; interval: 30000; onTriggered: root.baseShown = true }
 
-    // distance (canvas px) from the wave centre to the centre of a tile at this level
-    function waveDist(level, c, r) {
+    // where the centre of a tile at this level is drawn, in canvas px, spin included: without the spin
+    // a picture that starts turned (the lock screen, a resumed view) put every tile off the wave
+    function tileCanvasPos(level, c, r) {
         const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
         const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        return Math.hypot((p[0] - viewOx) * k - waveCx, (p[1] - viewOy) * k - waveCy);
+        const sx = here.x - canvas.x, sy = here.y - canvas.y;
+        let x = (p[0] - viewOx) * k - sx, y = (p[1] - viewOy) * k - sy;     // scene px, unturned
+        if (spinMode && spinAngle !== 0) {
+            const a = spinAngle * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+            const dx = x - pivotX, dy = y - pivotY;
+            x = pivotX + dx * ca - dy * sa;
+            y = pivotY + dx * sa + dy * ca;
+        }
+        return [x + sx, y + sy];
+    }
+    function waveDist(level, c, r) {
+        const q = tileCanvasPos(level, c, r);
+        return Math.hypot(q[0] - waveCx, q[1] - waveCy);
     }
     function revealDelay(level, c, r) {
         if (!revealing)
@@ -358,10 +432,8 @@ WallpaperItem {
     function tilePriority(level, c, r) {
         if (revealing)
             return waveDist(level, c, r);
-        const ts = (image.tileSize || 256) * Math.pow(2, image.topLevel - level);
-        const p = toRot((c + 0.5) * ts, (r + 0.5) * ts);
-        const sx = here.x - canvas.x + width / 2, sy = here.y - canvas.y + height / 2;
-        return Math.hypot((p[0] - viewOx) * k - sx, (p[1] - viewOy) * k - sy);
+        const q = tileCanvasPos(level, c, r);
+        return Math.hypot(q[0] - (here.x - canvas.x + width / 2), q[1] - (here.y - canvas.y + height / 2));
     }
 
     // ---- canvas = bounding box of all screens ----------------------------------------------------
@@ -562,9 +634,9 @@ WallpaperItem {
     // After the mouse lets go, carry on from where it left the view: still zooming in (at the
     // normal rate, towards the point at the centre of the main screen) until the end zoom, then
     // the tour; or, if it left the view at or past the end zoom, the tour straight away.
-    function makeResume(m) {
+    function makeResume(m, atMs) {
         const f = frame();
-        const r = { imageId: m.imageId, startMs: Date.now(), cx: m.cx, cy: m.cy, vw: m.vw };
+        const r = { imageId: m.imageId, startMs: atMs || Date.now(), cx: m.cx, cy: m.cy, vw: m.vw };
         if (spinMode) {
             r.mode = "spin";
             return r;
@@ -630,9 +702,8 @@ WallpaperItem {
             if (m.until === 0 || now < m.until)
                 return { cx: m.cx, cy: m.cy, vw: m.vw, vh: m.vw * canvas.height / canvas.width,
                          zooming: false, manual: true };
-            Shared.setResume(makeResume(m));     // first screen to notice hands over for all of them
-            Shared.setManual(null);
-            if (spinMode) Shared.setSpin(Shared.getSpin().a0, Date.now());   // the spin carries on
+            // first screen to notice hands over for all of them; the spin carries on
+            releaseManual(m, m.until > 0 ? Math.min(now, m.until) : now);
         }
         const r = Shared.getResume();
         if (r && r.imageId === image.id)
@@ -672,7 +743,7 @@ WallpaperItem {
             cx: c.cx,
             cy: c.cy,
             vw: c.vw,
-            until: hold > 0 ? Date.now() + hold * 1000 : 0     // 0 = hold until the next unlock
+            until: hold > 0 ? Date.now() + hold * 1000 : 0     // 0 = hold until the screen locks
         });
         Shared.notify();
     }
@@ -700,7 +771,7 @@ WallpaperItem {
     readonly property int fullscreenHere: fullscreenWatch.item ? fullscreenWatch.item.fullscreenHere : 0
     onFullscreenHereChanged: votePause()
     function votePause() {
-        if (isGreeter) return;
+        if (isGreeter || locked) return;
         const v = root.configuration.PauseWhenFullscreen && onMainScreen && fullscreenHere > 0;
         let changed = Shared.setVote(voteKey, v);
         changed = Shared.setVote("lowpower", lowPower) || changed;   // the same on every screen
@@ -713,12 +784,13 @@ WallpaperItem {
                                                                      : "paused for a fullscreen window on the main screen")
                                                          : "resumed");
         Shared.notify();
+        lockSync.restart();     // the lock screen's copy of the clock skips the pause too
     }
 
     // ---- static while SteamVR runs: its GPU time and VRAM go to the headset ------------------------
     // Only a fresh check sets this vote (not votePause), so screens can't vote with stale answers.
     function voteSteamVR(running) {
-        if (Shared.setVote("steamvr", running && root.configuration.PauseWhenSteamVR)) pauseChanged();
+        if (!locked && Shared.setVote("steamvr", running && root.configuration.PauseWhenSteamVR)) pauseChanged();
     }
     readonly property string vrCheckCmd: "pgrep -x vrserver >/dev/null && echo 1 || echo 0"
         + " # " + Math.random().toString(36).slice(2)   // unique per screen, so sources aren't shared
@@ -835,7 +907,7 @@ WallpaperItem {
     property real pivotX: 0      // the image centre in scene coords: the spin's origin
     property real pivotY: 0
     function tick() {
-        if (locked || canvas.width <= 0 || width <= 0 || shownId === "")
+        if (canvas.width <= 0 || width <= 0 || shownId === "")
             return;
         const v = frozenView ? frozenView.v : liveView();
         zooming = v.zooming;
@@ -1008,7 +1080,6 @@ WallpaperItem {
         SequentialAnimation {
             id: noteAnim
             NumberAnimation { target: freezeNote; property: "opacity"; to: 1; duration: 150 }
-            PauseAnimation { duration: 1400 }
             NumberAnimation { target: freezeNote; property: "opacity"; to: 0; duration: 600 }
         }
     }
@@ -1023,6 +1094,7 @@ WallpaperItem {
         if (!isGreeter || !(root.configuration.SessionStartMs > 0))
             shell.run(loginCmd);
         restoreLastView();
+        restoreFromDesktop();
         imageSwitched();
         screenCheck.restart();     // records the span in Shared, or carries the view over to it
         if (!isGreeter) {

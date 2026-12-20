@@ -29,12 +29,16 @@
       <default></default>
     </entry>
     <entry name="ResetZoomOnUnlock" type="Bool">
-      <label>Start the zoom over from the whole image each time the screen is unlocked</label>
+      <label>Start the zoom over from the whole image each time the screen locks (the lock screen shows it start)</label>
       <default>true</default>
     </entry>
     <entry name="ResumeWhereLeft" type="Bool">
-      <label>Carry on from the view you left: after unlocking, and after logging in or restarting Plasma (overrides ResetZoomOnUnlock)</label>
+      <label>Carry on from the view you left: across locking, and after logging in or restarting Plasma (overrides ResetZoomOnUnlock)</label>
       <default>true</default>
+    </entry>
+    <entry name="LockState" type="String">
+      <label>Lock screen only: the desktop's view state (resume, spin, mouse hold, main screen), copied from the desktop (JSON)</label>
+      <default></default>
     </entry>
     <entry name="LastView" type="String">
       <label>Internal: the last view, saved every minute for ResumeWhereLeft (JSON)</label>
@@ -73,7 +77,7 @@
       <default>true</default>
     </entry>
     <entry name="ManualHoldSeconds" type="Int">
-      <label>After zooming or dragging on the desktop, seconds without input before the zoom / tour carries on from there (0 = until unlock)</label>
+      <label>After zooming or dragging on the desktop, seconds without input before the zoom / tour carries on from there (0 = until the screen locks)</label>
       <default>5</default>
     </entry>
     <entry name="ZoomHours" type="Double">

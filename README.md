@@ -77,18 +77,21 @@ and set as the plain image lock screen wallpaper. The previous settings are in
 `~/.config/kscreenlockerrc.before-roman-orion`.
 
 **Lock screen (live, optional):** with `--lockscreen` the lock screen runs the same plugin. Each desktop copies the image,
-its clock (login time) and the timeline settings into `kscreenlockerrc`, so the lock screen spans the
-screens and shows the same moment. It only reads tiles already on disk. Test without locking:
-`/usr/lib/kscreenlocker_greet --testing`.
+its clock (login time, less any time spent paused), the timeline settings and its exact view state
+(`LockState`: the resume point, spin angle, mouse hold and KDE's main screen) into `kscreenlockerrc`,
+at most 5 s old, so the lock screen carries on from exactly what the desktop showed, with the launch
+reveal spreading from the centre. If the desktop was paused (fullscreen game, low power) the lock
+screen shows a still. It downloads nothing. Test without locking: `/usr/lib/kscreenlocker_greet --testing`.
 
-**After unlock:** locking pauses the desktop (black under the lock screen); unlocking replays the
-launch reveal and starts the zoom over from the whole image (untick "Start the zoom over each time the
-screen is unlocked" to keep the zoom running across locks). The lock screen shows the moment you locked at. A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
+**Across a lock:** the desktop keeps its tiles under the lock screen and follows the same timeline
+(an unseen tick every 4 s), so unlocking shows at once what the lock screen was showing: one reveal,
+at lock, none at unlock. Pause votes are held while locked, since the lock screen can't follow them.
+A `dbus-monitor` watcher per screen listens for `org.freedesktop.ScreenSaver.ActiveChanged`.
 
-**Carry on where it was** (on by default, "Carry on from where it was"): unlocking carries on from the
-view you locked at (the spin holds its angle while locked), and so do logging in and restarting Plasma:
-the view (centre, scale, spin angle) is saved every minute in `LastView`. Untick it to get the
-"Start the zoom over each time the screen is unlocked" behaviour back.
+**Carry on where it was** (on by default, "Carry on from where it was"): the picture keeps going across
+locks, and logging in and restarting Plasma carry on from the saved view (centre, scale, spin angle,
+saved every minute in `LastView`). With it off, "Start the zoom over each time the screen locks"
+starts the zoom over from the whole image at lock, so the lock screen shows it start.
 
 **Screens coming and going:** a screen added (or woken from DPMS) extends the picture: every other
 screen keeps showing exactly what it showed, at the same scale. The view only moves or zooms out as far
@@ -98,7 +101,7 @@ as it must to keep the image's border off the new span.
 zooms, a two-finger pinch on a touchscreen zooms around the fingers (and pans as they move), and a left
 drag or one-finger drag pans (Shift or Ctrl drag still draws the selection rectangle).
 All screens move together, down to full resolution. A few seconds after the last input ("carry on
-after", 5 s; 0 = hold until the next unlock) it carries on from where you left it: if you're at or past
+after", 5 s; 0 = hold until the screen locks) it carries on from where you left it: if you're at or past
 the end zoom it tours from there, otherwise it keeps zooming in at the normal rate towards whatever is
 at the centre of the main screen, then tours. Widgets keep their own clicks and wheel; right-click, middle-click and press-and-hold
 work as before. This works by inserting `InputOverlay.qml` into the Desktop / Folder View containment.
@@ -113,7 +116,7 @@ about the image centre from your view.
 3°/min). Tiles are created a few at a time, and while you zoom a coarser set is loaded (a quarter of the
 tiles), with the sharp one following as soon as the mouse rests.
 
-**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a brief "Frozen" note) while
+**Freeze one screen:** Space on the empty desktop freezes that screen's picture (a quick "Frozen" flash) while
 the others carry on; Space again lets it move, catching up with the rest. Scrolling and dragging are off
 on a frozen screen.
 
